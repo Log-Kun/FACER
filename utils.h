@@ -4,7 +4,7 @@
 #include <stdio.h>    // FILE, size_t
 #include "third_party/cJSON/cJSON.h"    // cJSON
 
-#define CBIN_DATA_DIR "C:\\CBIN-C_data\\"
+#define CBIN_DATA_DIR "C:\\FACER_data\\"
 
 // 编译期拼接：DATA_FILE("watch_history.json") → "C:\\CBIN_data\\watch_history.json"
 #define DATA_FILE(name) CBIN_DATA_DIR name

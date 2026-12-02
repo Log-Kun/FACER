@@ -3,29 +3,29 @@ chcp 936 >nul
 setlocal
 set "RC=1"
 cd /d "%~dp0"
-title CBIN-C Ò»¼ü±àÒë
+title CBIN-C Ò»ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½
 
 echo ============================================
-echo   CBIN-C Ò»¼ü±àÒë
+echo   CBIN-C Ò»ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½
 echo ============================================
 echo.
 
 where gcc >nul 2>nul
 if errorlevel 1 (
-    echo [´íÎó] ÕÒ²»µ½ gcc£¬ÇëÏÈ°Ñ MinGW µÄ bin Ä¿Â¼¼ÓÈë PATH
+    echo [ï¿½ï¿½ï¿½ï¿½] ï¿½Ò²ï¿½ï¿½ï¿½ gccï¿½ï¿½ï¿½ï¿½ï¿½È°ï¿½ MinGW ï¿½ï¿½ bin Ä¿Â¼ï¿½ï¿½ï¿½ï¿½ PATH
     goto :fail
 )
 
-tasklist /FI "IMAGENAME eq HEAR.exe" 2>nul | find /I "HEAR.exe" >nul
+tasklist /FI "IMAGENAME eq FACER.exe" 2>nul | find /I "FACER.exe" >nul
 if not errorlevel 1 (
-    echo [ï¿½ï¿½ï¿½ï¿½] HEAR.exe ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Ð£ï¿½ï¿½ï¿½ï¿½È¹Ø±ï¿½ï¿½Ù±ï¿½ï¿½ï¿½
+    echo [ï¿½ï¿½ï¿½ï¿½] FACER.exe ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Ð£ï¿½ï¿½ï¿½ï¿½È¹Ø±ï¿½ï¿½Ù±ï¿½ï¿½ï¿½
     goto :fail
 )
 
-echo [1/2] ±àÒëÖÐ£¨Ô¼ 20-40 Ãë£¬ÇëÉÔºò£©...
+echo [1/2] ï¿½ï¿½ï¿½ï¿½ï¿½Ð£ï¿½Ô¼ 20-40 ï¿½ë£¬ï¿½ï¿½ï¿½Ôºï¿½...
 if not exist dist mkdir dist
-gcc app.c collector.c huawei.c build_request_out.c utils.c third_party/cJSON/cJSON.c third_party/mongoose/mongoose.c ^
-  -o dist\HEAR.exe ^
+gcc app.c huawei.c build_request_out.c utils.c third_party/cJSON/cJSON.c third_party/mongoose/mongoose.c ^
+  -o dist\FACER.exe ^
   -DCURL_STATICLIB ^
   -Ithird_party/cJSON -Ithird_party/curl/include -Ithird_party/mongoose ^
   third_party/curl/lib/libcurl.a -Lthird_party/curl/lib ^
@@ -39,34 +39,34 @@ set RC=%ERRORLEVEL%
 if not "%RC%"=="0" goto :fail
 
 echo.
-echo [2/2] Í¬²½×ÊÔ´²¢¼ì²é²úÎï...
+echo [2/2] Í¬ï¿½ï¿½ï¿½ï¿½Ô´ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½...
 copy /Y cacert.pem dist\ >nul
-if errorlevel 1 echo [¾¯¸æ] cacert.pem Î´Í¬²½£¨¸ùÄ¿Â¼È±ÉÙÔ´ÎÄ¼þ£©
+if errorlevel 1 echo [ï¿½ï¿½ï¿½ï¿½] cacert.pem Î´Í¬ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Ä¿Â¼È±ï¿½ï¿½Ô´ï¿½Ä¼ï¿½ï¿½ï¿½
 copy /Y icon.ico dist\ >nul
-if errorlevel 1 echo [¾¯¸æ] icon.ico Î´Í¬²½£¨¸ùÄ¿Â¼È±ÉÙÔ´ÎÄ¼þ£©
+if errorlevel 1 echo [ï¿½ï¿½ï¿½ï¿½] icon.ico Î´Í¬ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Ä¿Â¼È±ï¿½ï¿½Ô´ï¿½Ä¼ï¿½ï¿½ï¿½
 xcopy /E /I /Y web dist\web >nul
-if errorlevel 1 echo [¾¯¸æ] web/ Î´Í¬²½
+if errorlevel 1 echo [ï¿½ï¿½ï¿½ï¿½] web/ Î´Í¬ï¿½ï¿½
 
-if not exist dist\HEAR.exe (
-    echo [ï¿½ï¿½ï¿½ï¿½] gcc ï¿½ï¿½ï¿½ï¿½ 0ï¿½ï¿½ï¿½ï¿½Ã»ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ dist\HEAR.exe
+if not exist dist\FACER.exe (
+    echo [ï¿½ï¿½ï¿½ï¿½] gcc ï¿½ï¿½ï¿½ï¿½ 0ï¿½ï¿½ï¿½ï¿½Ã»ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ dist\FACER.exe
     goto :fail
 )
 
-for %%F in (dist\HEAR.exe) do echo     ï¿½ï¿½ï¿½ï£ºdist\HEAR.exe  %%~zF ï¿½Ö½ï¿½  %%~tF
+for %%F in (dist\FACER.exe) do echo     ï¿½ï¿½ï¿½ï£ºdist\FACER.exe  %%~zF ï¿½Ö½ï¿½  %%~tF
 echo.
-echo [³É¹¦] ±àÒëÍê³É
+echo [ï¿½É¹ï¿½] ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½
 
 if /I "%~1"=="--no-pause" goto :done
 
 echo.
-choice /C YN /M "ï¿½Ç·ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ dist\HEAR.exe"
+choice /C YN /M "ï¿½Ç·ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ dist\FACER.exe"
 if errorlevel 2 goto :done
-start "" "dist\HEAR.exe"
+start "" "dist\FACER.exe"
 goto :done
 
 :fail
 echo.
-echo [Ê§°Ü] ÇëÍùÉÏ·­£¬²é¿´ gcc µÄ¾ßÌå´íÎóÐÅÏ¢
+echo [Ê§ï¿½ï¿½] ï¿½ï¿½ï¿½ï¿½ï¿½Ï·ï¿½ï¿½ï¿½ï¿½é¿´ gcc ï¿½Ä¾ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Ï¢
 echo.
 
 :done
