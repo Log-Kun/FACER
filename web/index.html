@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light">
+    <title>随便聊聊</title>
+    <script src="lib/marked.min.js"></script>
+    <style>
+        * { box-sizing: border-box; }
+
+        html, body { height: 100%; }
+
+        body {
+            display: flex;
+            flex-direction: column;
+            margin: 0;
+            color: #242424;
+            background: #f7f7f7;
+            font-family: "Microsoft YaHei", sans-serif;
+        }
+
+        .chat-header {
+            flex: none;
+            padding: 16px 24px;
+            border-bottom: 1px solid #e8e8e8;
+            background: #fff;
+        }
+
+        .chat-header h1 { margin: 0; font-size: 18px; font-weight: 600; }
+
+        .chat-messages {
+            flex: 1;
+            width: 100%;
+            max-width: 920px;
+            min-height: 0;
+            margin: 0 auto;
+            padding: 24px;
+            overflow-y: auto;
+        }
+
+        .chat-message { display: flex; margin-bottom: 18px; }
+        .chat-message-user { justify-content: flex-end; }
+        .chat-message-assistant { justify-content: flex-start; }
+
+        .chat-message-time {
+            margin: 0 0 5px 2px;
+            color: #888;
+            font-size: 12px;
+        }
+
+        .chat-bubble {
+            max-width: min(76vw, 680px);
+            padding: 11px 15px;
+            border-radius: 12px;
+            overflow-wrap: anywhere;
+            font-size: 14px;
+            line-height: 1.7;
+        }
+
+        .chat-message-user .chat-bubble {
+            border-top-right-radius: 4px;
+            background: #e9e9e9;
+            white-space: pre-wrap;
+        }
+
+        .chat-message-assistant .chat-bubble {
+            border: 1px solid #ededed;
+            border-top-left-radius: 4px;
+            background: #fff;
+        }
+
+        .chat-bubble p:first-child { margin-top: 0; }
+        .chat-bubble p:last-child { margin-bottom: 0; }
+        .chat-bubble pre { overflow-x: auto; }
+        .chat-bubble code { font-family: Consolas, monospace; }
+
+        .chat-composer {
+            flex: none;
+            width: 100%;
+            padding: 14px 24px max(16px, env(safe-area-inset-bottom));
+            border-top: 1px solid #e8e8e8;
+            background: #fff;
+        }
+
+        .chat-input-row {
+            display: flex;
+            gap: 10px;
+            width: 100%;
+            max-width: 872px;
+            margin: 0 auto;
+        }
+
+        .chat-input {
+            flex: 1;
+            min-width: 0;
+            min-height: 46px;
+            max-height: 160px;
+            padding: 11px 13px;
+            border: 1px solid #dcdcdc;
+            border-radius: 8px;
+            outline: none;
+            resize: vertical;
+            font: inherit;
+            font-size: 14px;
+            line-height: 1.5;
+        }
+
+        .chat-input:focus { border-color: #888; }
+
+        .chat-send {
+            flex: none;
+            padding: 0 20px;
+            border: 0;
+            border-radius: 8px;
+            color: #fff;
+            background: #333;
+            font: inherit;
+            cursor: pointer;
+        }
+
+        .chat-send:hover { background: #111; }
+        .chat-send:disabled, .chat-input:disabled { opacity: 0.6; cursor: not-allowed; }
+
+        @media (max-width: 600px) {
+            .chat-header { padding: 14px 16px; }
+            .chat-messages { padding: 18px 14px; }
+            .chat-composer { padding: 12px 12px max(12px, env(safe-area-inset-bottom)); }
+            .chat-bubble { max-width: 88vw; }
+            .chat-send { padding: 0 15px; }
+        }
+    </style>
+</head>
+<body>
+    <header class="chat-header">
+        <h1>随便聊聊</h1>
+    </header>
+    <main class="chat-messages" id="freeTalkMessages" role="log" aria-live="polite">
+        <div class="chat-message chat-message-assistant">
+            <div class="chat-bubble">你好！想聊些什么？</div>
+        </div>
+    </main>
+    <form class="chat-composer" id="freeTalkForm">
+        <div class="chat-input-row">
+            <textarea class="chat-input" id="freeTalkInput" rows="2" placeholder="输入消息，Enter 发送，Shift+Enter 换行" aria-label="聊天消息"></textarea>
+            <button class="chat-send" id="freeTalkSend" type="submit">发送</button>
+        </div>
+    </form>
+
+    <script>
+        const API_BASE = 'http://127.0.0.1:5002';
+        const freeTalkInput = document.getElementById('freeTalkInput');
+        let freeTalkBusy = false;
+        let freeTalkHistoryLoaded = false;
+        let freeTalkHistoryLoading = false;
+        let freeTalkHistoryErrorBubble = null;
+        const freeTalkHistory = [];
+
+        marked.setOptions({ breaks: true, gfm: true });
+
+        function renderMarkdown(text) {
+            if (!text) return '（无内容）';
+            const container = document.createElement('div');
+            container.innerHTML = marked.parse(text);
+            container.querySelectorAll('a[href]').forEach(link => {
+                const url = link.getAttribute('href') || '';
+                if (/^https?:\/\//i.test(url)) {
+                    link.removeAttribute('href');
+                    link.dataset.url = url;
+                }
+            });
+            return container.innerHTML;
+        }
+
+        function appendFreeTalkMessage(role, text, isMarkdown, time = '') {
+            const row = document.createElement('div');
+            row.className = `chat-message chat-message-${role}`;
+            const content = document.createElement('div');
+            if (time) {
+                const timestamp = document.createElement('div');
+                timestamp.className = 'chat-message-time';
+                timestamp.textContent = time;
+                content.appendChild(timestamp);
+            }
+            const bubble = document.createElement('div');
+            bubble.className = 'chat-bubble';
+            if (isMarkdown) bubble.innerHTML = renderMarkdown(text);
+            else bubble.textContent = text;
+            content.appendChild(bubble);
+            row.appendChild(content);
+            const messages = document.getElementById('freeTalkMessages');
+            messages.appendChild(row);
+            messages.scrollTop = messages.scrollHeight;
+            return bubble;
+        }
+
+        function parseFreeTalkReply(content) {
+            const result = JSON.parse(content);
+            if (!result || typeof result !== 'object' || Array.isArray(result)
+                || typeof result.reply !== 'string') {
+                throw new Error('随便聊聊回复格式无效');
+            }
+            return result.reply;
+        }
+
+        async function loadFreeTalkHistory(refresh = false) {
+            if (freeTalkHistoryLoading || (freeTalkHistoryLoaded && !refresh)) return false;
+            freeTalkHistoryLoading = true;
+            const controls = document.querySelectorAll('#freeTalkForm button, #freeTalkInput');
+            controls.forEach(control => { control.disabled = true; });
+            try {
+                const response = await fetch(`${API_BASE}/freetalk_history`, { cache: 'no-store' });
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+                const records = [];
+                const text = await response.text();
+                for (const line of text.split(/\r?\n/)) {
+                    const source = line.trim();
+                    if (!source) continue;
+                    try {
+                        const record = JSON.parse(source);
+                        if (record && (
+                            (typeof record.content === 'string' && record.content.trim()) ||
+                            (typeof record.content_user === 'string' && record.content_user.trim())
+                        )) records.push(record);
+                    } catch (error) {
+                        console.warn('[随便聊聊] 跳过格式错误的历史记录行:', error);
+                    }
+                }
+
+                if (freeTalkHistoryErrorBubble) {
+                    freeTalkHistoryErrorBubble.parentElement.remove();
+                    freeTalkHistoryErrorBubble = null;
+                }
+                if (records.length || refresh) {
+                    const messages = document.getElementById('freeTalkMessages');
+                    messages.replaceChildren();
+                    freeTalkHistory.length = 0;
+                    for (const record of records) {
+                        if (typeof record.content_user === 'string' && record.content_user.trim()) {
+                            appendFreeTalkMessage('user', record.content_user, false, record.time || '');
+                            freeTalkHistory.push({ role: 'user', content: record.content_user });
+                        }
+                        if (typeof record.content === 'string' && record.content.trim()) {
+                            const reply = parseFreeTalkReply(record.content);
+                            appendFreeTalkMessage('assistant', reply, true, record.time || '');
+                            freeTalkHistory.push({ role: 'assistant', content: reply });
+                        }
+                    }
+                }
+                freeTalkHistoryLoaded = true;
+                return true;
+            } catch (error) {
+                console.error('[随便聊聊] 加载聊天历史失败:', error);
+                if (freeTalkHistoryErrorBubble) {
+                    freeTalkHistoryErrorBubble.textContent = `历史记录加载失败：${error.message}`;
+                } else {
+                    freeTalkHistoryErrorBubble = appendFreeTalkMessage(
+                        'assistant',
+                        `历史记录加载失败：${error.message}`
+                    );
+                }
+                return false;
+            } finally {
+                freeTalkHistoryLoading = false;
+                controls.forEach(control => { control.disabled = false; });
+            }
+        }
+
+        async function consumeSSE(response, onEvent) {
+            const reader = response.body.getReader();
+            const decoder = new TextDecoder();
+            let buffer = '';
+            while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                buffer += decoder.decode(value, { stream: true });
+                const parts = buffer.split('\n\n');
+                buffer = parts.pop();
+                for (const part of parts) {
+                    if (!part.startsWith('data: ')) continue;
+                    try {
+                        onEvent(JSON.parse(part.slice(6)));
+                    } catch (error) {
+                        if (!(error instanceof SyntaxError)) throw error;
+                    }
+                }
+            }
+        }
+
+        async function sendFreeTalk(message) {
+            if (freeTalkBusy || !message.trim()) return;
+            const previousAssistantCount = freeTalkHistory.filter(item => item.role === 'assistant').length;
+            appendFreeTalkMessage('user', message, false);
+            freeTalkBusy = true;
+            const sendButton = document.getElementById('freeTalkSend');
+            sendButton.disabled = true;
+            freeTalkInput.disabled = true;
+            const pendingReply = appendFreeTalkMessage('assistant', '正在思考...', false);
+            let streamError = '';
+            try {
+                const response = await fetch(`${API_BASE}/freetalk`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ type: 'free_free', message })
+                });
+                if (!response.ok) {
+                    const detail = await response.text();
+                    throw new Error(detail || `HTTP ${response.status}`);
+                }
+
+                await consumeSSE(response, event => {
+                    if (event.type === 'error') streamError = event.msg || '请求失败';
+                });
+                if (streamError) throw new Error(streamError);
+                const refreshed = await loadFreeTalkHistory(true);
+                const currentAssistantCount = freeTalkHistory.filter(item => item.role === 'assistant').length;
+                if (refreshed && currentAssistantCount <= previousAssistantCount) {
+                    appendFreeTalkMessage('assistant', '（暂时没有回复）', false);
+                }
+            } catch (error) {
+                console.error('[随便聊聊] 发送失败:', error);
+                pendingReply.textContent = `发送失败：${error.message}`;
+            } finally {
+                freeTalkBusy = false;
+                sendButton.disabled = false;
+                freeTalkInput.disabled = false;
+                freeTalkInput.focus();
+            }
+        }
+
+        document.getElementById('freeTalkForm').addEventListener('submit', event => {
+            event.preventDefault();
+            const message = freeTalkInput.value.trim();
+            if (!message) return;
+            freeTalkInput.value = '';
+            sendFreeTalk(message);
+        });
+
+        freeTalkInput.addEventListener('keydown', event => {
+            if (event.key === 'Enter' && !event.shiftKey) {
+                event.preventDefault();
+                document.getElementById('freeTalkForm').requestSubmit();
+            }
+        });
+
+        document.addEventListener('click', event => {
+            const link = event.target.closest('a[data-url]');
+            if (!link) return;
+            event.preventDefault();
+            const url = link.dataset.url;
+            if (window.pywebview && window.pywebview.api) {
+                window.pywebview.api.open_url(url);
+            } else {
+                fetch(`${API_BASE}/open?url=${encodeURIComponent(url)}`).catch(error => {
+                    console.error('[随便聊聊] 打开链接失败:', error);
+                });
+            }
+        });
+
+        loadFreeTalkHistory();
+    </script>
+</body>
+</html>

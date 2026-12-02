@@ -1,0 +1,33 @@
+# 编译产物
+*.exe
+*.o
+*.obj
+*.dll
+
+# 运行/调试临时文件
+sse_*.tmp
+*.log
+*.out
+history_return.txt
+history_reasoning_content.txt
+history_text.txt
+
+# 本地个人数据（不公开）
+watch_history.json
+analyze_history.jsonl
+play_history.txt
+
+# 工具生成
+.codeartsdoer/
+.merkle-snapshot.json
+
+# 本地查阅资料
+test/
+
+# 分发运行包（由 build 产物 + 资源复制而来）
+dist/
+
+# 编辑器
+.vscode/
+.idea/
+*.swp
