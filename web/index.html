@@ -867,7 +867,7 @@
 
                 var scene = new THREE.Scene();
                 var camera = new THREE.PerspectiveCamera(42, w / h, 0.1, 100);
-                camera.position.set(0, 0.08, 4.55);
+                camera.position.set(1.22, 0.28, 4.32);
 
                 scene.add(new THREE.HemisphereLight(0xffffff, 0x6a5a88, 0.30));
                 var key = new THREE.DirectionalLight(0xffffff, 1.18);
@@ -886,6 +886,11 @@
                 controls.enablePan = false;
                 controls.minDistance = 2.6;
                 controls.maxDistance = 7.5;
+                if (!/[?&]norotate=1/.test(location.search)) {
+                    controls.autoRotate = true;
+                    controls.autoRotateSpeed = 0.9;
+                    controls.addEventListener('start', function () { controls.autoRotate = false; });
+                }
 
                 three = { renderer: renderer, scene: scene, camera: camera, controls: controls };
                 window.addEventListener('resize', resize);
