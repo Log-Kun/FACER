@@ -31,3 +31,7 @@ dist/
 .vscode/
 .idea/
 *.swp
+
+# 3D 服务口令（勿提交）
+.face_token
+.face_bridge.log

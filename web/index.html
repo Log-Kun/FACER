@@ -196,7 +196,125 @@
             .chat-bubble { max-width: 88vw; }
             .chat-send { padding: 0 15px; }
         }
-    </style>
+        /* ---------- 3D 面部分析面板（右侧边栏） ---------- */
+        body { transition: padding-right .18s ease; }
+        body.face-open { padding-right: 452px; }
+
+        .face-panel {
+            position: fixed;
+            top: 0;
+            right: 0;
+            bottom: 0;
+            width: 452px;
+            display: none;
+            flex-direction: column;
+            gap: 10px;
+            padding: 14px;
+            background: #fff;
+            border-left: 1px solid #e6e6e6;
+            box-shadow: -6px 0 18px rgba(0, 0, 0, .05);
+            overflow: hidden;
+        }
+
+        body.face-open .face-panel { display: flex; }
+
+        .face-panel-head { display: flex; align-items: center; justify-content: space-between; }
+        .face-panel-head h2 { margin: 0; font-size: 15px; font-weight: 600; }
+        .face-server {
+            margin-left: auto; margin-right: 6px; font-size: 11px; color: #8a8794;
+            max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        }
+        .face-set {
+            border: 1px solid #ddd9e6; background: #fff; color: #5b5a66;
+            font-size: 12px; padding: 4px 9px; border-radius: 8px; cursor: pointer;
+            margin-right: 6px;
+        }
+        .face-set:hover { border-color: #b6a8e8; color: #4b3d8f; }
+        .face-close {
+            border: 0;
+            border-radius: 6px;
+            padding: 4px 9px;
+            background: #f1f1f1;
+            color: #555;
+            font-size: 12px;
+            cursor: pointer;
+        }
+
+        .face-original {
+            flex: none;
+            height: 150px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+            border: 1px solid #eee;
+            border-radius: 10px;
+            background: #fafafa;
+        }
+
+        .face-original img { max-width: 100%; max-height: 100%; object-fit: contain; }
+        .face-empty { color: #bbb; font-size: 12px; }
+
+        .face-view {
+            position: relative;
+            flex: 1 1 240px;
+            min-height: 200px;
+            overflow: hidden;
+            border: 1px solid #eee;
+            border-radius: 10px;
+            background: radial-gradient(circle at 50% 35%, #fbf9ff 0%, #f1eef8 100%);
+        }
+
+        .face-view canvas { display: block; width: 100%; height: 100%; }
+
+        .face-badge {
+            position: absolute;
+            left: 8px;
+            top: 8px;
+            padding: 2px 7px;
+            border-radius: 6px;
+            background: rgba(255, 255, 255, .86);
+            color: #7a5cd6;
+            font-size: 11px;
+            pointer-events: none;
+        }
+
+        .face-status { flex: none; min-height: 16px; color: #666; font-size: 12px; }
+        .face-status.err { color: #c0392b; }
+
+        .face-params {
+            flex: 0 1 auto;
+            max-height: 34%;
+            padding-top: 8px;
+            overflow-y: auto;
+            border-top: 1px solid #f0f0f0;
+        }
+
+        .face-group-title {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            margin: 10px 0 4px;
+            color: #7a5cd6;
+            font-size: 12px;
+            font-weight: 600;
+        }
+
+        .face-group-title span { color: #aaa; font-size: 11px; font-weight: 400; }
+
+        .face-row { display: flex; align-items: center; gap: 6px; margin: 3px 0; }
+        .face-row label { flex: 0 0 58px; color: #666; font-size: 11px; }
+        .face-row input[type=range] { flex: 1 1 auto; height: 14px; accent-color: #8b5cf6; }
+        .face-row output {
+            flex: 0 0 46px;
+            text-align: right;
+            color: #333;
+            font-size: 11px;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .face-empty-hint { padding: 22px 8px; text-align: center; color: #aaa; font-size: 12px; line-height: 1.8; }
+</style>
 </head>
 <body>
     <header class="chat-header">
@@ -212,6 +330,7 @@
             <button class="chat-image-button" id="freeTalkImageButton" type="button">添加图片</button>
             <input id="freeTalkImageInput" type="file" accept="image/*" hidden>
             <button class="chat-image-upload" id="freeTalkImageUpload" type="button" disabled>上传图片</button>
+            <button class="chat-image-button" id="faceToggleButton" type="button" disabled>3D 分析</button>
             <div class="chat-image-preview" id="freeTalkImagePreview" hidden>
                 <img id="freeTalkImageThumbnail" alt="待发送图片预览">
                 <span class="chat-image-name" id="freeTalkImageName"></span>
@@ -642,6 +761,394 @@
         });
 
         loadFreeTalkHistory();
+    </script>
+    <aside class="face-panel" id="facePanel" aria-label="3D 面部分析">
+        <div class="face-panel-head">
+            <h2>3D 面部分析 · 3DDFA-V3</h2>
+            <span class="face-server" id="faceServerInfo" title="当前 3D 服务地址"></span>
+            <button class="face-set" id="faceServerBtn" type="button">设置</button>
+            <button class="face-close" id="faceClose" type="button">收起</button>
+        </div>
+        <div class="face-original" id="faceOriginal"><span class="face-empty">选择图片后显示原图</span></div>
+        <div class="face-view" id="faceView"><span class="face-badge">3D 预览 · 可拖拽旋转</span></div>
+        <div class="face-status" id="faceStatus"></div>
+        <div class="face-params" id="faceParams">
+            <div class="face-empty-hint">选择图片后自动重建<br>这里会列出 62 维可拖动参数</div>
+        </div>
+    </aside>
+
+    <script src="/lib/three.min.js"></script>
+    <script src="/lib/OrbitControls.js"></script>
+    <script>
+        (function () {
+            'use strict';
+            var FACE_BASE = 'http://127.0.0.1:5003';
+            var FACE_TOKEN = '';
+            var FACE_DEFAULT = 'http://127.0.0.1:5003';
+
+            function normalizeFaceUrl(u) {
+                u = String(u || '').trim();
+                if (!u) return '';
+                if (!/^https?:\/\//i.test(u)) u = 'http://' + u;
+                return u.replace(/\/+$/, '');
+            }
+
+            function setFaceServer(base, token, persist) {
+                FACE_BASE = normalizeFaceUrl(base) || FACE_DEFAULT;
+                if (token !== undefined && token !== null) FACE_TOKEN = String(token).trim();
+                if (persist) {
+                    localStorage.setItem('facer3d', FACE_BASE);
+                    localStorage.setItem('facer3d_token', FACE_TOKEN);
+                    localStorage.setItem('facer3d_manual', '1'); // 手动设置过，优先于 FACER 下发的配置
+                }
+                var info = document.getElementById('faceServerInfo');
+                if (info) info.textContent = FACE_BASE.replace(/^https?:\/\//, '');
+            }
+
+            function faceFetch(path, opts) {
+                opts = opts || {};
+                opts.headers = opts.headers || {};
+                if (FACE_TOKEN) opts.headers['X-Face-Token'] = FACE_TOKEN;
+                return fetch(FACE_BASE + path, opts);
+            }
+
+            function askFaceServer() {
+                var v = window.prompt('3D 服务地址（IP:端口 或完整 URL），留空恢复本机默认\n当前：' + FACE_BASE, FACE_BASE);
+                if (v === null) return;
+                var t = window.prompt('访问口令（服务端没设就留空）', FACE_TOKEN);
+                if (t === null) return;
+                setFaceServer(v, t, true);
+                checkHealth();
+            }
+            var statusEl = document.getElementById('faceStatus');
+            var origEl = document.getElementById('faceOriginal');
+            var viewEl = document.getElementById('faceView');
+            var paramsEl = document.getElementById('faceParams');
+            var toggleBtn = document.getElementById('faceToggleButton');
+            var closeBtn = document.getElementById('faceClose');
+
+            var three = null, mesh = null, geom = null;
+            var fit = null;
+            var params = null;
+            var timer = null, inflight = false, dirty = false, lastImage = null;
+
+            function setStatus(text, isErr) {
+                statusEl.textContent = text || '';
+                statusEl.classList.toggle('err', !!isErr);
+            }
+
+            function openPanel() {
+                document.body.classList.add('face-open');
+                requestAnimationFrame(resize);
+            }
+
+            function closePanel() {
+                document.body.classList.remove('face-open');
+            }
+
+            function b64ToBytes(b64) {
+                var bin = atob(b64), buf = new ArrayBuffer(bin.length), u8 = new Uint8Array(buf), i;
+                for (i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+                return buf;
+            }
+
+            function ensureThree() {
+                if (three) return three;
+                if (!window.THREE) { setStatus('three.js 未加载', true); return null; }
+                var w = viewEl.clientWidth || 420, h = viewEl.clientHeight || 260;
+                var renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+                renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+                renderer.setSize(w, h, false);
+                viewEl.appendChild(renderer.domElement);
+
+                var scene = new THREE.Scene();
+                var camera = new THREE.PerspectiveCamera(30, w / h, 0.1, 100);
+                camera.position.set(0, 0.1, 5.4);
+
+                scene.add(new THREE.HemisphereLight(0xffffff, 0x7d6aa8, 0.55));
+                var key = new THREE.DirectionalLight(0xffffff, 0.85);
+                key.position.set(1.8, 2.4, 3.2);
+                scene.add(key);
+                var fill = new THREE.DirectionalLight(0xc9d4ff, 0.38);
+                fill.position.set(-2.4, -0.6, 1.6);
+                scene.add(fill);
+                var rim = new THREE.DirectionalLight(0xffd9c2, 0.32);
+                rim.position.set(-1.2, 1.8, -2.4);
+                scene.add(rim);
+
+                var controls = new THREE.OrbitControls(camera, renderer.domElement);
+                controls.enableDamping = true;
+                controls.dampingFactor = 0.08;
+                controls.enablePan = false;
+                controls.minDistance = 2.6;
+                controls.maxDistance = 7.5;
+
+                three = { renderer: renderer, scene: scene, camera: camera, controls: controls };
+                window.addEventListener('resize', resize);
+                (function loop() {
+                    requestAnimationFrame(loop);
+                    controls.update();
+                    renderer.render(scene, camera);
+                })();
+                return three;
+            }
+
+            function resize() {
+                if (!three) return;
+                var w = viewEl.clientWidth, h = viewEl.clientHeight;
+                if (!w || !h) return;
+                three.camera.aspect = w / h;
+                three.camera.updateProjectionMatrix();
+                three.renderer.setSize(w, h, false);
+            }
+
+            function computeFit(pos) {
+                var minX = Infinity, minY = Infinity, minZ = Infinity;
+                var maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity, i;
+                for (i = 0; i < pos.length; i += 3) {
+                    if (pos[i] < minX) minX = pos[i];
+                    if (pos[i] > maxX) maxX = pos[i];
+                    if (pos[i + 1] < minY) minY = pos[i + 1];
+                    if (pos[i + 1] > maxY) maxY = pos[i + 1];
+                    if (pos[i + 2] < minZ) minZ = pos[i + 2];
+                    if (pos[i + 2] > maxZ) maxZ = pos[i + 2];
+                }
+                var span = Math.max(maxX - minX, maxY - minY, maxZ - minZ) || 1;
+                return {
+                    cx: (minX + maxX) / 2,
+                    cy: (minY + maxY) / 2,
+                    cz: (minZ + maxZ) / 2,
+                    scale: 1.75 / span
+                };
+            }
+
+            function writeVertices(src) {
+                if (!geom || !fit) return;
+                var arr = geom.attributes.position.array, f = fit, i, n = src.length;
+                for (i = 0; i < n; i += 3) {
+                    arr[i] = (src[i] - f.cx) * f.scale;
+                    arr[i + 1] = (src[i + 1] - f.cy) * f.scale;
+                    // 3DDFA 的 z 是「到相机的距离」，转成 three.js 的相机空间（远端为负）
+                    arr[i + 2] = -(src[i + 2] - f.cz) * f.scale;
+                }
+                geom.attributes.position.needsUpdate = true;
+                geom.computeVertexNormals();
+                geom.computeBoundingSphere();
+            }
+
+            function buildMesh(positions, indices) {
+                var t = ensureThree();
+                if (!t) return;
+                geom = new THREE.BufferGeometry();
+                geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+                geom.setIndex(new THREE.BufferAttribute(indices, 1));
+                if (mesh) {
+                    t.scene.remove(mesh);
+                    mesh.geometry.dispose();
+                    mesh.material.dispose();
+                }
+                mesh = new THREE.Mesh(geom, new THREE.MeshStandardMaterial({
+                    color: 0xdcb59c,
+                    roughness: 0.62,
+                    metalness: 0.06,
+                    side: THREE.DoubleSide
+                }));
+                t.scene.add(mesh);
+                resize();
+            }
+
+            function labelFor(group, k) {
+                if (group.key === 'id') return 'ID ' + (k + 1);
+                if (group.key === 'exp') return '表情 ' + (k + 1);
+                if (group.key === 'angle') return ['俯仰', '偏航', '翻滚'][k];
+                if (group.key === 'trans') return ['X', 'Y', 'Z'][k];
+                return '光照 ' + (k + 1);
+            }
+
+            function buildSliders(list, groups) {
+                paramsEl.innerHTML = '';
+                groups.forEach(function (group) {
+                    var head = document.createElement('div');
+                    head.className = 'face-group-title';
+                    head.textContent = group.label;
+                    var count = document.createElement('span');
+                    count.textContent = group.count + ' 维';
+                    head.appendChild(count);
+                    paramsEl.appendChild(head);
+
+                    for (var k = 0; k < group.count; k++) {
+                        (function (index, group, k) {
+                            var row = document.createElement('div');
+                            row.className = 'face-row';
+                            var label = document.createElement('label');
+                            label.textContent = labelFor(group, k);
+                            var input = document.createElement('input');
+                            input.type = 'range';
+                            // 以当前值为中心给一段可拖动区间，避免初始值被夹到边界
+                            var base = Number(list[index]);
+                            var span = group.range;
+                            input.min = (base - span).toFixed(4);
+                            input.max = (base + span).toFixed(4);
+                            input.step = ((2 * span) / 200).toFixed(4);
+                            input.value = base;
+                            var out = document.createElement('output');
+                            out.textContent = base.toFixed(2);
+                            input.addEventListener('input', function () {
+                                params[index] = parseFloat(input.value);
+                                out.textContent = Number(input.value).toFixed(2);
+                                scheduleApply();
+                            });
+                            row.appendChild(label);
+                            row.appendChild(input);
+                            row.appendChild(out);
+                            paramsEl.appendChild(row);
+                        })(group.start + k, group, k);
+                    }
+                });
+            }
+
+            function scheduleApply() {
+                dirty = true;
+                clearTimeout(timer);
+                timer = setTimeout(applyParams, 70);
+            }
+
+            function applyParams() {
+                if (!params) return;
+                if (inflight) return;
+                inflight = true;
+                dirty = false;
+                faceFetch('/api/reparam', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ params: params })
+                }).then(function (r) {
+                    if (!r.ok) throw new Error('HTTP ' + r.status);
+                    return r.arrayBuffer();
+                }).then(function (buf) {
+                    writeVertices(new Float32Array(buf));
+                }).catch(function (e) {
+                    setStatus('参数更新失败：' + e.message, true);
+                }).then(function () {
+                    inflight = false;
+                    if (dirty) scheduleApply();
+                });
+            }
+
+            function reconstruct(dataUrl) {
+                lastImage = dataUrl;
+                openPanel();
+                origEl.innerHTML = '';
+                var img = new Image();
+                img.src = dataUrl;
+                img.alt = '待分析原图';
+                origEl.appendChild(img);
+                setStatus('重建中…（首次约 15 秒，之后 0.2 秒内）');
+
+                faceFetch('/api/reconstruct', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ image: dataUrl })
+                }).then(function (r) {
+                    return r.json();
+                }).then(function (res) {
+                    if (!res.ok) throw new Error(res.error || '重建失败');
+                    params = res.params.slice();
+                    var pos = new Float32Array(b64ToBytes(res.positions));
+                    var idx = new Uint16Array(b64ToBytes(res.indices));
+                    fit = computeFit(pos);
+                    buildMesh(pos.slice(0), idx);
+                    writeVertices(pos);
+                    buildSliders(params, res.groups);
+                    setStatus('重建完成 · ' + res.ms + ' ms · ' + res.vert_count + ' 顶点');
+                }).catch(function (e) {
+                    setStatus('重建失败：' + e.message + '（3D 服务是否启动？）', true);
+                });
+            }
+
+            var imageInput = document.getElementById('freeTalkImageInput');
+            if (imageInput) {
+                imageInput.addEventListener('change', function (ev) {
+                    var file = ev.target.files && ev.target.files[0];
+                    if (!file) return;
+                    var reader = new FileReader();
+                    reader.onload = function () {
+                        if (toggleBtn) toggleBtn.disabled = false;
+                        reconstruct(String(reader.result));
+                    };
+                    reader.readAsDataURL(file);
+                }, true);
+            }
+
+            if (toggleBtn) {
+                toggleBtn.addEventListener('click', function () {
+                    if (document.body.classList.contains('face-open')) {
+                        closePanel();
+                    } else {
+                        openPanel();
+                        if (!lastImage && typeof freeTalkImageDataUrl === 'string' && freeTalkImageDataUrl) {
+                            reconstruct(freeTalkImageDataUrl);
+                        }
+                    }
+                });
+            }
+            if (closeBtn) closeBtn.addEventListener('click', closePanel);
+            var serverBtn = document.getElementById('faceServerBtn');
+            if (serverBtn) serverBtn.addEventListener('click', askFaceServer);
+
+            function checkHealth() {
+                faceFetch('/api/health').then(function (r) {
+                    return r.json();
+                }).then(function (h) {
+                    if (h.error) setStatus('3D 服务异常：' + h.error, true);
+                    else if (!h.ready) setStatus('3D 服务启动中…（加载模型约 15 秒）', false);
+                    else setStatus('已连接 · ' + (h.gpu || h.device) +
+                    (h.token_required ? (state.token ? ' · 已鉴权' : ' · 缺口令') : ''), false);
+                }).catch(function () {
+                    setStatus('3D 服务未连接，点「设置」填服务器地址', true);
+                });
+            }
+
+            function bootFace() {
+                var qs = new URLSearchParams(location.search);
+                var qsApi = qs.get('face_api'), qsTok = qs.get('face_token');
+                if (qsApi) { setFaceServer(qsApi, qsTok || '', false); return checkHealth(); }
+                // 以 FACER 下发的 face_server.json 为准；只有用户手动点过「设置」才优先本地缓存。
+                // 内网/公网由 FACER 端判断（本机 5003 通就用 127.0.0.1，否则给公网地址），前端不探测。
+                fetch('/api/faceserver').then(function (r) { return r.json(); }).then(function (j) {
+                    var manual = localStorage.getItem('facer3d_manual') === '1';
+                    var lsApi = localStorage.getItem('facer3d') || '';
+                    if (manual && lsApi) {
+                        setFaceServer(lsApi, localStorage.getItem('facer3d_token') || '', false);
+                    } else {
+                        setFaceServer((j && j.server) || '', (j && j.token) || '', false);
+                    }
+                    checkHealth();
+                }).catch(function () {
+                    setFaceServer(localStorage.getItem('facer3d') || '',
+                                   localStorage.getItem('facer3d_token') || '', false);
+                    checkHealth();
+                });
+            }
+            bootFace();
+
+            // 便于直接展示：地址栏带 ?face=1 时自动展开侧栏
+            if (/[?&]face=1/.test(location.search)) openPanel();
+
+            // ?demo=1 时自动拉一张示例图跑完整流程（便于演示 / 自检）
+            if (/[?&]demo=1/.test(location.search)) {
+                fetch('/demo.jpg').then(function (r) {
+                    if (!r.ok) throw new Error('HTTP ' + r.status);
+                    return r.blob();
+                }).then(function (blob) {
+                    var reader = new FileReader();
+                    reader.onload = function () { reconstruct(String(reader.result)); };
+                    reader.readAsDataURL(blob);
+                }).catch(function (e) {
+                    setStatus('示例图加载失败：' + e.message, true);
+                });
+            }
+        })();
     </script>
 </body>
 </html>
