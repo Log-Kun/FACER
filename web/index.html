@@ -831,6 +831,12 @@
             var fit = null;
             var params = null;
         var alphaB64 = null;
+        // 深度补偿系数：?depth=1.25 会把 z 拉伸 25%（默认 1.0 不改变几何）
+        var depthScale = (function () {
+            var m = location.search.match(/[?&]depth=([\d.]+)/);
+            var v = m ? parseFloat(m[1]) : 1.25;   // 默认轻微加深，正视时立体感更足
+            return (v >= 0.5 && v <= 2.5) ? v : 1;
+        })();
             var timer = null, inflight = false, dirty = false, lastImage = null;
 
             function setStatus(text, isErr) {
@@ -938,7 +944,7 @@
                     arr[i] = (src[i] - f.cx) * f.scale;
                     arr[i + 1] = (src[i + 1] - f.cy) * f.scale;
                     // 3DDFA 的 z 是「到相机的距离」，转成 three.js 的相机空间（远端为负）
-                    arr[i + 2] = -(src[i + 2] - f.cz) * f.scale;
+                    arr[i + 2] = -(src[i + 2] - f.cz) * f.scale * depthScale;
                 }
                 geom.attributes.position.needsUpdate = true;
                 geom.computeVertexNormals();
