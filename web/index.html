@@ -834,7 +834,7 @@
         // 深度补偿系数：?depth=1.25 会把 z 拉伸 25%（默认 1.0 不改变几何）
         var depthScale = (function () {
             var m = location.search.match(/[?&]depth=([\d.]+)/);
-            var v = m ? parseFloat(m[1]) : 1.25;   // 默认轻微加深，正视时立体感更足
+            var v = m ? parseFloat(m[1]) : 1;   // 默认按真实几何；需要夸张时可 ?depth=1.3
             return (v >= 0.5 && v <= 2.5) ? v : 1;
         })();
             var timer = null, inflight = false, dirty = false, lastImage = null;
