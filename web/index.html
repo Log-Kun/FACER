@@ -257,8 +257,9 @@
 
         .face-view {
             position: relative;
-            flex: 1 1 240px;
-            min-height: 200px;
+            flex: 0 0 auto;
+            height: 300px;
+            min-height: 220px;
             overflow: hidden;
             border: 1px solid #eee;
             border-radius: 10px;
@@ -900,6 +901,9 @@
 
                 three = { renderer: renderer, scene: scene, camera: camera, controls: controls };
                 window.addEventListener('resize', resize);
+                if (window.ResizeObserver) {
+                    new ResizeObserver(function () { resize(); }).observe(viewEl);
+                }
                 (function loop() {
                     requestAnimationFrame(loop);
                     controls.update();
