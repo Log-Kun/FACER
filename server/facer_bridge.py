@@ -216,7 +216,7 @@ def alpha_to_verts(alpha257, model):
     return v3d[0].detach().cpu().numpy().astype(np.float32)
 
 
-def alpha_to_colors(alpha257, model, input_img=None):
+def alpha_to_colors(alpha257, model, input_img=None, ori_img=None, trans=None):
     """257 维 → (35709, 3) 顶点色。
 
     官方 extractTex 的核心是「把原图投影到顶点上」：可见区域直接用照片
@@ -236,11 +236,20 @@ def alpha_to_colors(alpha257, model, input_img=None):
         if input_img is not None:
             v3d = model.to_camera(model.transform(shape, rot, d["trans"]).clone())
             v2d = model.to_image(v3d)                              # (1,N,2)
-            img_col = bilinear_interpolate(
-                input_img[0].permute(1, 2, 0),
-                v2d[0, :, 0],
-                223.0 - v2d[0, :, 1],
-            )                                                      # (N,3)
+            if ori_img is not None and trans is not None:
+                # 直接把顶点投到原图（不是 224 裁剪图），保留高频细节
+                w0, h0, s_tr, tx, ty = (float(trans[i]) for i in range(5))
+                left = w0 * s_tr / 2 - 112 + (tx - w0 / 2) * s_tr
+                up = h0 * s_tr / 2 - 112 + (h0 / 2 - ty) * s_tr
+                ox = ((v2d[0, :, 0] + left) / s_tr).clamp(0, ori_img.shape[1] - 1)
+                oy = ((v2d[0, :, 1] + up) / s_tr).clamp(0, ori_img.shape[0] - 1)
+                img_col = bilinear_interpolate(ori_img, ox, oy)
+            else:
+                img_col = bilinear_interpolate(
+                    input_img[0].permute(1, 2, 0),
+                    v2d[0, :, 0],
+                    223.0 - v2d[0, :, 1],
+                )                                                  # (N,3)
             vis = (norm_r[0, :, 2] < 0)
             col = torch.where(vis.unsqueeze(-1), img_col, pca)
         else:
@@ -287,7 +296,9 @@ def reconstruct():
                 model.input_img = im_tensor
                 alpha = model.net_recon(im_tensor)[0].detach().cpu().numpy()
             verts = alpha_to_verts(alpha, model)
-            colors = alpha_to_colors(alpha, model, im_tensor)
+            ori_np = np.asarray(im).astype(np.float32) / 255.0
+            ori_t = torch.from_numpy(ori_np).to(STATE["device"])
+            colors = alpha_to_colors(alpha, model, im_tensor, ori_t, _trans)
             ms = (__import__("time").time() - t0) * 1000
     except Exception as exc:
         return jsonify({"ok": False, "error": f"重建失败: {exc}"}), 500
