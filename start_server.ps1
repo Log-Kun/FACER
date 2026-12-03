@@ -57,7 +57,10 @@ if ($health -match '"ready":true' -or $health -match '"ok":true') {
 }
 if (-not $health) {
     Write-Host '[3D] 启动 WSL 里的 bridge（加载模型约 15 秒）...'
-    $cmd = "pkill -f '[f]acer_bridge' ; sleep 1 ; cd $BridgeDir && " +
+    # 先单独清理旧进程：必须与后面的 nohup 分开调用，否则 pkill -f 会匹配到
+    # 含 "facer_bridge.py" 字样的 bash 自身，把正在执行的 shell 杀掉
+    Wsl "pkill -f '[f]acer_bridge' || true ; sleep 1" | Out-Null
+    $cmd = "cd $BridgeDir && " +
            "nohup .venv/bin/python facer_bridge.py --host 0.0.0.0 --port $Port --token $token " +
            '> /tmp/bridge.log 2>&1 & sleep 12; curl -s -m 5 http://127.0.0.1:' + $Port + '/api/health'
     $health = Wsl $cmd
@@ -98,7 +101,7 @@ if (-not $Rebuild -and $old -and (Get-Code $old) -eq '200') {
 }
 
 # ---------- 4. 写回 JSON ----------
-$json = ([ordered]@{ server = $url; token = $token; local = "127.0.0.1:$Port" } | ConvertTo-Json -Compress)
+$json = ([ordered]@{ server = $url; token = $token } | ConvertTo-Json -Compress)
 [System.IO.File]::WriteAllText($JsonPath, $json, (New-Object System.Text.UTF8Encoding($false)))
 $code = Get-Code $url
 

@@ -460,62 +460,6 @@ static void parse_face_server(char *host, size_t hn, int *port) {
 
 /* 启动本地 3D 重建服务（facer_bridge.py）；已在监听或已配置远端则跳过。
    路径可用环境变量 FACER_BRIDGE_PY / FACER_BRIDGE_SCRIPT 覆盖。*/
-static void ensure_face_bridge(void) {
-    if (face_server_is_remote()) {
-        char host[128];
-        int port = 5003;
-        parse_face_server(host, sizeof host, &port);
-        if (face_probe(host, port)) {
-            printf("[3D] 远端服务 %s:%d 可用，本机不启动 Python\n", host, port);
-            return;
-        }
-        printf("[3D] 远端 %s:%d 连不上，尝试本机兜底\n", host, port);
-    }
-
-    SOCKET probe = socket(AF_INET, SOCK_STREAM, 0);
-    if (probe != INVALID_SOCKET) {
-        struct sockaddr_in addr = {0};
-        addr.sin_family = AF_INET;
-        addr.sin_port = htons(5003);
-        addr.sin_addr.s_addr = inet_addr("127.0.0.1");
-        int alive = (connect(probe, (struct sockaddr *)&addr, sizeof addr) == 0);
-        closesocket(probe);
-        if (alive) {
-            printf("[3D] 重建服务已在运行\n");
-            return;
-        }
-    }
-
-    const char *py = getenv("FACER_BRIDGE_PY");
-    const char *script = getenv("FACER_BRIDGE_SCRIPT");
-    if (py == NULL || py[0] == '\0') py = "D:\\Desktop\\3DDFA-V3\\.venv\\Scripts\\python.exe";
-    if (script == NULL || script[0] == '\0') script = "D:\\Desktop\\3DDFA-V3\\facer_bridge.py";
-
-    char cmd[1024];
-    if (g_face_token[0] != '\0') {
-        snprintf(cmd, sizeof cmd, "\"%s\" \"%s\" --host 0.0.0.0 --port 5003 --token %s", py, script, g_face_token);
-    } else {
-        snprintf(cmd, sizeof cmd, "\"%s\" \"%s\" --host 0.0.0.0 --port 5003", py, script);
-    }
-
-    STARTUPINFOA si;
-    PROCESS_INFORMATION pi;
-    ZeroMemory(&si, sizeof si);
-    si.cb = sizeof si;
-    si.dwFlags = STARTF_USESHOWWINDOW;
-    si.wShowWindow = SW_HIDE;
-    ZeroMemory(&pi, sizeof pi);
-
-    if (CreateProcessA(NULL, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL,
-                       "D:\\Desktop\\3DDFA-V3", &si, &pi)) {
-        printf("[3D] 已启动重建服务 pid=%lu（首次加载模型约 20 秒）\n", (unsigned long)pi.dwProcessId);
-        CloseHandle(pi.hThread);
-        CloseHandle(pi.hProcess);
-    } else {
-        fprintf(stderr, "[3D] 重建服务启动失败 error=%lu，可手动运行 facer_bridge.py\n",
-                (unsigned long)GetLastError());
-    }
-}
 
 int main(void) {
     #ifdef _WIN32
@@ -538,7 +482,6 @@ int main(void) {
     mg_http_listen(&mgr, "http://127.0.0.1:5002", fn_http, NULL); // 监听到有变化（前端主界面加载或按钮被点击）则回到这里，根据 URL 走 fn_http 路由
 
     load_face_server_cfg(); // 读 face_server.txt（有远端就直连，没有就本机）
-    ensure_face_bridge(); // 拉起 3D 重建服务（异步加载模型，前端会显示“启动中”）
 
     /* 用 Edge 的 app 模式打开：独立窗口、无地址栏、不占浏览器标签。*/
     if ((INT_PTR)ShellExecuteA(NULL, "open", "msedge.exe", "--app=http://127.0.0.1:5002 --window-size=1520,900 --user-data-dir=C:/CBIN-C_data/edge-profile", NULL, SW_SHOWNORMAL) <= 32) {
