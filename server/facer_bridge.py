@@ -96,15 +96,25 @@ EXP_IDX = list(range(80, 90))
 ANGLE_IDX = [224, 225, 226]
 TRANS_IDX = [254, 255, 256]
 SH_IDX = list(range(227, 233))
-PARAM_IDX = ID_IDX + EXP_IDX + ANGLE_IDX + TRANS_IDX + SH_IDX
-assert len(PARAM_IDX) == 62
+# 3DDFA-V3 的 alpha 一共 257 维，全部开放给滑条：
+# id 80 + exp 64 + alb 80 + angle 3 + sh 27 + trans 3
+ID_IDX = list(range(0, 80))
+EXP_IDX = list(range(80, 144))
+ALB_IDX = list(range(144, 224))
+ANGLE_IDX = [224, 225, 226]
+SH_IDX = list(range(227, 254))
+TRANS_IDX = [254, 255, 256]
+
+PARAM_IDX = ID_IDX + EXP_IDX + ALB_IDX + ANGLE_IDX + SH_IDX + TRANS_IDX
+assert len(PARAM_IDX) == 257, len(PARAM_IDX)
 
 GROUPS = [
-    {"key": "id", "label": "身份 / 脸型", "start": 0, "count": 40, "range": 1.2},
-    {"key": "exp", "label": "表情", "start": 40, "count": 10, "range": 1.5},
-    {"key": "angle", "label": "姿态（俯仰 / 偏航 / 翻滚）", "start": 50, "count": 3, "range": 0.6},
-    {"key": "trans", "label": "位置（X / Y / Z）", "start": 53, "count": 3, "range": 0.2},
-    {"key": "sh", "label": "光照", "start": 56, "count": 6, "range": 0.8},
+    {"key": "id", "label": "身份 / 脸型", "start": 0, "count": 80, "range": 1.2},
+    {"key": "exp", "label": "表情", "start": 80, "count": 64, "range": 1.5},
+    {"key": "alb", "label": "肤色 / 纹理", "start": 144, "count": 80, "range": 1.0},
+    {"key": "angle", "label": "姿态（俯仰 / 偏航 / 翻滚）", "start": 224, "count": 3, "range": 0.6},
+    {"key": "sh", "label": "光照", "start": 227, "count": 27, "range": 0.8},
+    {"key": "trans", "label": "位置（X / Y / Z）", "start": 254, "count": 3, "range": 0.2},
 ]
 
 app = Flask(__name__)
