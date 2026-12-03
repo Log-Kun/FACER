@@ -27,6 +27,7 @@ if not exist dist mkdir dist
 gcc app.c huawei.c build_request_out.c utils.c third_party/cJSON/cJSON.c third_party/mongoose/mongoose.c ^
   -o dist\FACER.exe ^
   -DCURL_STATICLIB ^
+  -DMG_MAX_RECV_SIZE=16777216 ^
   -Ithird_party/cJSON -Ithird_party/curl/include -Ithird_party/mongoose ^
   third_party/curl/lib/libcurl.a -Lthird_party/curl/lib ^
   -lssl -lcrypto -lnghttp2 -lnghttp3 -lngtcp2 -lngtcp2_crypto_libressl ^

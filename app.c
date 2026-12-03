@@ -18,6 +18,7 @@
 
 #include "third_party/curl/include/curl/curl.h"
 #include "third_party/mongoose/mongoose.h"
+#include "third_party/cJSON/cJSON.h"
 
 #include "utils.h"
 #include "huawei.h"
@@ -27,7 +28,7 @@
 
 // 随便聊聊工作流配置
 #define WORKFLOW_FREETALK_HOST "defaultgw-gbqtaolega.cn-southwest-2.huaweicloud-agentarts.com"
-#define WORKFLOW_FREETALK_PATH "/runtimes/agent-arts-74d693272f074826a68b31146f2a51cc/invocations/"
+#define WORKFLOW_FREETALK_PATH "/runtimes/agent-arts-c62f6d63feaf4154a13c1a08fdf96dd9/invocations/"
 
 
 
@@ -40,15 +41,48 @@ typedef struct job {
     pthread_t tid; // 存储子线程的 ID
 } job;
 
+typedef struct msg_img {
+    char *msg;
+    char *img;
+} msg_img;
+
+typedef struct image_upload_job {
+    struct mg_connection *c;
+    volatile int finished;
+    pthread_t tid;
+    char *data_url;
+    char *url;
+    char *error;
+    int success;
+} image_upload_job;
 
 static job *pg_job_info = NULL; // 后续请始终保证：给工作流发送打包数据时，让这个指针始终指向打包数据的结构体的首项，以便 free
+static image_upload_job *pg_image_upload_job = NULL;
 
 
 static void *worker_freetalk(void *arg) {
-    char *req = (char *)arg;
-    upload_and_sse(req, WORKFLOW_FREETALK_HOST, WORKFLOW_FREETALK_PATH, DATA_FILE("freetalk.jsonl"));
+    msg_img *task = (msg_img *)arg;
+    char *req = build_request_out_freetalk_free(task->msg, task->img);
+    if (req == NULL) {
+        push_stream_error("无法构造工作流请求");
+    } else {
+        upload_and_sse(req, WORKFLOW_FREETALK_HOST, WORKFLOW_FREETALK_PATH, DATA_FILE("freetalk.jsonl"));
+    }
     free(req);
+    free(task->img);
+    free(task->msg);
+    free(task);
     pg_job_info->finished = 1;
+    return NULL;
+}
+
+static void *worker_image(void *arg) {
+    image_upload_job *upload = (image_upload_job *)arg;
+    upload->success = upload_agentarts_image(upload->data_url, &upload->url, &upload->error);
+    free(upload->data_url);
+    upload->data_url = NULL;
+    upload->finished = 1;
+    return NULL;
 }
 
 
@@ -89,6 +123,39 @@ static void flush_job(void) {
 
 
 
+
+static void flush_image_upload_job(void) {
+    if (pg_image_upload_job == NULL || !pg_image_upload_job->finished) return;
+
+    image_upload_job *upload = pg_image_upload_job;
+    pthread_join(upload->tid, NULL);
+    if (upload->c != NULL && !upload->c->is_closing) {
+        cJSON *response = cJSON_CreateObject();
+        int upload_success = upload->success && upload->url != NULL;
+        cJSON *field = upload_success
+            ? cJSON_AddStringToObject(response, "url", upload->url)
+            : cJSON_AddStringToObject(response, "error", upload->error == NULL ? "图片上传失败" : upload->error);
+        char *json = field == NULL ? NULL : cJSON_PrintUnformatted(response);
+        if (json == NULL) {
+            mg_http_reply(upload->c, 500, "Content-Type: text/plain; charset=utf-8\r\n", "无法构造上传响应");
+        } else {
+            mg_http_reply(upload->c, upload_success ? 200 : 502, "Content-Type: application/json; charset=utf-8\r\n", "%s", json);
+            free(json);
+        }
+        cJSON_Delete(response);
+    }
+
+    free(upload->data_url);
+    free(upload->url);
+    free(upload->error);
+    free(upload);
+    pg_image_upload_job = NULL;
+}
+
+
+
+
+
 ////////////////////********** 👇点击按钮时触发，只跑一次👇 **********////////////////////
 
 static void freetalk(struct mg_connection *c, struct mg_http_message *hm) {
@@ -96,31 +163,43 @@ static void freetalk(struct mg_connection *c, struct mg_http_message *hm) {
         mg_http_reply(c, 409, "Content-Type: application/json; charset=utf-8\r\n", "{\"error\":\"busy\"}");
         return;
     }
+    mg_printf(c, "HTTP/1.1 200 OK\r\n" "Content-Type: text/event-stream\r\n" "Cache-Control: no-cache\r\n" "Connection: close\r\n" "Transfer-Encoding: chunked\r\n\r\n");
 
     cJSON *body = cJSON_ParseWithLength(hm->body.buf, hm->body.len);
+    cJSON *msg_item = cJSON_GetObjectItemCaseSensitive(body, "msg");
+    cJSON *img_item = cJSON_GetObjectItemCaseSensitive(body, "img");
+    const char *msg = cJSON_IsString(msg_item) ? msg_item->valuestring : NULL;
+    const char *img = cJSON_IsString(img_item) ? img_item->valuestring : NULL;
 
-    cJSON *type_item = cJSON_GetObjectItemCaseSensitive(body, "type");
-    const char *type = cJSON_IsString(type_item) ? type_item->valuestring : NULL;
-    cJSON *cj_msg = cJSON_GetObjectItemCaseSensitive(body, "message");
-    const char *say = cJSON_IsString(cj_msg) ? cj_msg->valuestring : NULL;
-    if (type == NULL || strcmp(type, "free_free") != 0 || say == NULL) {
-        cJSON_Delete(body);
-        mg_http_reply(c, 400, "Content-Type: application/json; charset=utf-8\r\n", "{\"error\":\"invalid request\"}");
-        return;
-    }
-
-    char *msg = build_request_out_freetalk_free(say);
+    msg_img *task = calloc(1, sizeof *task);
+    task->msg = (msg == NULL) ? NULL : copy_string(msg);
+    task->img = (img == NULL) ? NULL : copy_string(img);
     cJSON_Delete(body);
-    if (msg == NULL) {
-        mg_http_reply(c, 500, "Content-Type: application/json; charset=utf-8\r\n", "{\"error\":\"could not build request\"}");
-        return;
-    }
-
-    mg_printf(c, "HTTP/1.1 200 OK\r\n" "Content-Type: text/event-stream\r\n" "Cache-Control: no-cache\r\n" "Connection: close\r\n" "Transfer-Encoding: chunked\r\n\r\n");
 
     pg_job_info = calloc(1, sizeof *pg_job_info);
     pg_job_info->c = c;
-    pthread_create(&pg_job_info->tid, NULL, worker_freetalk, msg);
+    pthread_create(&pg_job_info->tid, NULL, worker_freetalk, task);
+}
+
+
+
+
+static void upload_image(struct mg_connection *c, struct mg_http_message *hm) {
+    if (pg_image_upload_job != NULL) {
+        mg_http_reply(c, 409, "Content-Type: application/json; charset=utf-8\r\n", "{\"error\":\"busy\"}");
+        return;
+    }
+
+    cJSON *body = cJSON_ParseWithLength(hm->body.buf, hm->body.len);
+    cJSON *image_item = body == NULL ? NULL : cJSON_GetObjectItemCaseSensitive(body, "img");
+
+    image_upload_job *upload = calloc(1, sizeof *upload);
+    upload->data_url = copy_string(image_item->valuestring);
+    cJSON_Delete(body);
+    upload->c = c;
+    pg_image_upload_job = upload;
+
+    pthread_create(&upload->tid, NULL, worker_image, upload);
 }
 
 
@@ -191,13 +270,16 @@ static void fn_http(struct mg_connection *c, int ev, void *ev_data) {
             serve_file(c, "web/lib/marked.min.js", "application/javascript");
         } else if (uri_is(hm, "/freetalk")) { // 随便聊聊
             freetalk(c, hm);
+        } else if (uri_is(hm, "/upload_image")) {
+            upload_image(c, hm);
         } else if (uri_is(hm, "/freetalk_history")) { // 随便聊聊历史聊天
             read_jsonl(c, DATA_FILE("freetalk.jsonl"));
         } else {
             mg_http_reply(c, 404, "Content-Type: text/plain\r\n", "not found\n");
         }
-    } else if (ev == MG_EV_CLOSE && pg_job_info != NULL && c == pg_job_info->c) { // 某一条连接断开
-        pg_job_info->c = NULL;
+    } else if (ev == MG_EV_CLOSE) {
+        if (pg_job_info != NULL && c == pg_job_info->c) pg_job_info->c = NULL;
+        if (pg_image_upload_job != NULL && c == pg_image_upload_job->c) pg_image_upload_job->c = NULL;
     }
 }
 
@@ -232,5 +314,6 @@ int main(void) {
     for (;;) { // 主循环，20ms 循环一次
         mg_mgr_poll(&mgr, 20);
         flush_job(); // 将这 20ms 积攒的流式输出发送出去
+        flush_image_upload_job();
     }
 }

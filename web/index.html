@@ -74,6 +74,37 @@
         .chat-bubble p:last-child { margin-bottom: 0; }
         .chat-bubble pre { overflow-x: auto; }
         .chat-bubble code { font-family: Consolas, monospace; }
+        .chat-bubble-image { display: block; max-width: min(60vw, 320px); max-height: 320px; margin-top: 8px; border-radius: 8px; object-fit: contain; }
+
+        .thinking-toggle {
+            margin: 0 0 8px;
+            padding: 7px 10px;
+            border: 0;
+            border-radius: 6px;
+            color: #4a9eff;
+            background: #f0f4f8;
+            font: inherit;
+            font-size: 13px;
+            cursor: pointer;
+        }
+
+        .thinking-toggle:hover { background: #e4ecf4; }
+
+        .thinking-toggle[hidden], .thinking-body[hidden] { display: none; }
+
+        .thinking-body {
+            max-height: 320px;
+            margin-bottom: 12px;
+            padding: 10px 12px;
+            overflow-y: auto;
+            border-left: 3px solid #ddd;
+            border-radius: 6px;
+            color: #888;
+            background: #fafafa;
+            font-size: 13px;
+            line-height: 1.7;
+            overflow-wrap: anywhere;
+        }
 
         .chat-composer {
             flex: none;
@@ -90,6 +121,42 @@
             max-width: 872px;
             margin: 0 auto;
         }
+
+        .chat-composer-tools {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            width: 100%;
+            max-width: 872px;
+            margin: 0 auto 10px;
+        }
+
+        .chat-image-button, .chat-image-upload, .chat-image-remove {
+            padding: 7px 12px;
+            border: 1px solid #dcdcdc;
+            border-radius: 7px;
+            color: #333;
+            background: #fff;
+            font: inherit;
+            font-size: 13px;
+            cursor: pointer;
+        }
+
+        .chat-image-button:disabled, .chat-image-upload:disabled, .chat-image-remove:disabled { opacity: 0.6; cursor: not-allowed; }
+
+        .chat-image-preview {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            min-width: 0;
+            color: #666;
+            font-size: 13px;
+        }
+
+        .chat-image-preview[hidden] { display: none; }
+        .chat-image-preview img { width: 36px; height: 36px; border-radius: 4px; object-fit: cover; }
+        .chat-image-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .chat-image-url { max-width: min(45vw, 430px); overflow-wrap: anywhere; color: #4a78a8; font-size: 12px; }
 
         .chat-input {
             flex: 1;
@@ -141,6 +208,18 @@
         </div>
     </main>
     <form class="chat-composer" id="freeTalkForm">
+        <div class="chat-composer-tools">
+            <button class="chat-image-button" id="freeTalkImageButton" type="button">添加图片</button>
+            <input id="freeTalkImageInput" type="file" accept="image/*" hidden>
+            <button class="chat-image-upload" id="freeTalkImageUpload" type="button" disabled>上传图片</button>
+            <div class="chat-image-preview" id="freeTalkImagePreview" hidden>
+                <img id="freeTalkImageThumbnail" alt="待发送图片预览">
+                <span class="chat-image-name" id="freeTalkImageName"></span>
+                <span id="freeTalkImageStatus"></span>
+                <a class="chat-image-url" id="freeTalkImageUrl" target="_blank" rel="noopener noreferrer" hidden></a>
+                <button class="chat-image-remove" id="freeTalkImageRemove" type="button">移除</button>
+            </div>
+        </div>
         <div class="chat-input-row">
             <textarea class="chat-input" id="freeTalkInput" rows="2" placeholder="输入消息，Enter 发送，Shift+Enter 换行" aria-label="聊天消息"></textarea>
             <button class="chat-send" id="freeTalkSend" type="submit">发送</button>
@@ -150,11 +229,46 @@
     <script>
         const API_BASE = 'http://127.0.0.1:5002';
         const freeTalkInput = document.getElementById('freeTalkInput');
+        const freeTalkImageInput = document.getElementById('freeTalkImageInput');
+        let freeTalkImageDataUrl = null;
+        let freeTalkUploadedImageUrl = null;
+        let freeTalkImageReading = false;
+        let freeTalkImageUploading = false;
         let freeTalkBusy = false;
         let freeTalkHistoryLoaded = false;
         let freeTalkHistoryLoading = false;
         let freeTalkHistoryErrorBubble = null;
         const freeTalkHistory = [];
+
+        function updateComposerControls() {
+            const sendButton = document.getElementById('freeTalkSend');
+            const imageButton = document.getElementById('freeTalkImageButton');
+            const uploadButton = document.getElementById('freeTalkImageUpload');
+            const removeButton = document.getElementById('freeTalkImageRemove');
+            sendButton.disabled = freeTalkBusy || freeTalkImageReading || freeTalkImageUploading ||
+                (!!freeTalkImageDataUrl && !freeTalkUploadedImageUrl);
+            freeTalkInput.disabled = freeTalkBusy || freeTalkImageReading || freeTalkImageUploading;
+            imageButton.disabled = freeTalkBusy || freeTalkImageReading || freeTalkImageUploading;
+            uploadButton.disabled = freeTalkBusy || freeTalkImageReading || freeTalkImageUploading ||
+                !freeTalkImageDataUrl || !!freeTalkUploadedImageUrl;
+            removeButton.disabled = freeTalkBusy || freeTalkImageReading || freeTalkImageUploading;
+            freeTalkImageInput.disabled = freeTalkBusy || freeTalkImageReading || freeTalkImageUploading;
+        }
+
+        function clearFreeTalkImage() {
+            freeTalkImageDataUrl = null;
+            freeTalkUploadedImageUrl = null;
+            freeTalkImageInput.value = '';
+            document.getElementById('freeTalkImagePreview').hidden = true;
+            document.getElementById('freeTalkImageThumbnail').removeAttribute('src');
+            document.getElementById('freeTalkImageName').textContent = '';
+            document.getElementById('freeTalkImageStatus').textContent = '';
+            const imageUrlLink = document.getElementById('freeTalkImageUrl');
+            imageUrlLink.removeAttribute('href');
+            imageUrlLink.textContent = '';
+            imageUrlLink.hidden = true;
+            updateComposerControls();
+        }
 
         marked.setOptions({ breaks: true, gfm: true });
 
@@ -194,19 +308,55 @@
             return bubble;
         }
 
-        function parseFreeTalkReply(content) {
-            const result = JSON.parse(content);
-            if (!result || typeof result !== 'object' || Array.isArray(result)
-                || typeof result.reply !== 'string') {
-                throw new Error('随便聊聊回复格式无效');
+        function appendFreeTalkUserMessage(text, imageSrc, time = '') {
+            const bubble = appendFreeTalkMessage('user', text, false, time);
+            if (imageSrc) {
+                if (/^https?:\/\//i.test(imageSrc) || /^data:image\/[a-z0-9.+_-]+;base64,/i.test(imageSrc)) {
+                    const image = document.createElement('img');
+                    image.className = 'chat-bubble-image';
+                    image.src = imageSrc;
+                    image.alt = '用户图片';
+                    bubble.appendChild(image);
+                } else {
+                    const marker = document.createElement('div');
+                    marker.textContent = '（图片）';
+                    bubble.appendChild(marker);
+                }
             }
-            return result.reply;
+            return bubble;
+        }
+
+        function appendFreeTalkAssistantMessage(text, reasoning = '', time = '') {
+            const bubble = appendFreeTalkMessage('assistant', '', false, time);
+            const toggle = document.createElement('button');
+            toggle.className = 'thinking-toggle';
+            toggle.type = 'button';
+            toggle.textContent = '显示思考过程';
+            toggle.setAttribute('aria-expanded', 'false');
+            toggle.hidden = !reasoning;
+
+            const thinkingBody = document.createElement('div');
+            thinkingBody.className = 'thinking-body';
+            thinkingBody.hidden = true;
+            if (reasoning) thinkingBody.innerHTML = renderMarkdown(reasoning);
+
+            toggle.addEventListener('click', () => {
+                const isOpen = toggle.getAttribute('aria-expanded') === 'true';
+                toggle.setAttribute('aria-expanded', String(!isOpen));
+                toggle.textContent = isOpen ? '显示思考过程' : '隐藏思考过程';
+                thinkingBody.hidden = isOpen;
+            });
+
+            const answer = document.createElement('div');
+            if (text) answer.innerHTML = renderMarkdown(text);
+            bubble.append(toggle, thinkingBody, answer);
+            return { bubble, answer, toggle, thinkingBody };
         }
 
         async function loadFreeTalkHistory(refresh = false) {
             if (freeTalkHistoryLoading || (freeTalkHistoryLoaded && !refresh)) return false;
             freeTalkHistoryLoading = true;
-            const controls = document.querySelectorAll('#freeTalkForm button, #freeTalkInput');
+            const controls = document.querySelectorAll('#freeTalkForm button, #freeTalkInput, #freeTalkImageInput');
             controls.forEach(control => { control.disabled = true; });
             try {
                 const response = await fetch(`${API_BASE}/freetalk_history`, { cache: 'no-store' });
@@ -221,7 +371,9 @@
                         const record = JSON.parse(source);
                         if (record && (
                             (typeof record.content === 'string' && record.content.trim()) ||
-                            (typeof record.content_user === 'string' && record.content_user.trim())
+                            (typeof record.reasoning === 'string' && record.reasoning.trim()) ||
+                            (typeof record.user_msg === 'string' && record.user_msg.trim()) ||
+                            (typeof record.user_img === 'string' && record.user_img.trim())
                         )) records.push(record);
                     } catch (error) {
                         console.warn('[随便聊聊] 跳过格式错误的历史记录行:', error);
@@ -237,14 +389,17 @@
                     messages.replaceChildren();
                     freeTalkHistory.length = 0;
                     for (const record of records) {
-                        if (typeof record.content_user === 'string' && record.content_user.trim()) {
-                            appendFreeTalkMessage('user', record.content_user, false, record.time || '');
-                            freeTalkHistory.push({ role: 'user', content: record.content_user });
+                        const userMessage = typeof record.user_msg === 'string' ? record.user_msg : '';
+                        const userImage = typeof record.user_img === 'string' ? record.user_img : '';
+                        if (userMessage.trim() || userImage.trim()) {
+                            appendFreeTalkUserMessage(userMessage, userImage, record.time || '');
+                            freeTalkHistory.push({ role: 'user', content: userMessage });
                         }
-                        if (typeof record.content === 'string' && record.content.trim()) {
-                            const reply = parseFreeTalkReply(record.content);
-                            appendFreeTalkMessage('assistant', reply, true, record.time || '');
-                            freeTalkHistory.push({ role: 'assistant', content: reply });
+                        const answer = typeof record.content === 'string' ? record.content : '';
+                        const reasoning = typeof record.reasoning === 'string' ? record.reasoning : '';
+                        if (answer.trim() || reasoning.trim()) {
+                            appendFreeTalkAssistantMessage(answer, reasoning, record.time || '');
+                            freeTalkHistory.push({ role: 'assistant', content: answer });
                         }
                     }
                 }
@@ -263,7 +418,7 @@
                 return false;
             } finally {
                 freeTalkHistoryLoading = false;
-                controls.forEach(control => { control.disabled = false; });
+                updateComposerControls();
             }
         }
 
@@ -271,38 +426,46 @@
             const reader = response.body.getReader();
             const decoder = new TextDecoder();
             let buffer = '';
+            const readEvent = block => {
+                const data = block.split(/\r?\n/)
+                    .filter(line => line.startsWith('data: '))
+                    .map(line => line.slice(6))
+                    .join('\n');
+                if (!data) return;
+                try {
+                    onEvent(JSON.parse(data));
+                } catch (error) {
+                    if (!(error instanceof SyntaxError)) throw error;
+                    console.warn('[随便聊聊] 忽略格式错误的流式事件:', error);
+                }
+            };
             while (true) {
                 const { done, value } = await reader.read();
                 if (done) break;
                 buffer += decoder.decode(value, { stream: true });
-                const parts = buffer.split('\n\n');
+                const parts = buffer.split(/\r?\n\r?\n/);
                 buffer = parts.pop();
-                for (const part of parts) {
-                    if (!part.startsWith('data: ')) continue;
-                    try {
-                        onEvent(JSON.parse(part.slice(6)));
-                    } catch (error) {
-                        if (!(error instanceof SyntaxError)) throw error;
-                    }
-                }
+                parts.forEach(readEvent);
             }
+            buffer += decoder.decode();
+            if (buffer.trim()) readEvent(buffer);
         }
 
-        async function sendFreeTalk(message) {
-            if (freeTalkBusy || !message.trim()) return;
+        async function sendFreeTalk(message, imageUrl) {
+            if (freeTalkBusy || (!message.trim() && !imageUrl)) return;
             const previousAssistantCount = freeTalkHistory.filter(item => item.role === 'assistant').length;
-            appendFreeTalkMessage('user', message, false);
+            appendFreeTalkUserMessage(message, imageUrl);
             freeTalkBusy = true;
-            const sendButton = document.getElementById('freeTalkSend');
-            sendButton.disabled = true;
-            freeTalkInput.disabled = true;
-            const pendingReply = appendFreeTalkMessage('assistant', '正在思考...', false);
+            updateComposerControls();
+            const pendingReply = appendFreeTalkAssistantMessage('');
+            let streamedReply = '';
+            let streamedReasoning = '';
             let streamError = '';
             try {
                 const response = await fetch(`${API_BASE}/freetalk`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ type: 'free_free', message })
+                    body: JSON.stringify({ msg: message, img: imageUrl })
                 });
                 if (!response.ok) {
                     const detail = await response.text();
@@ -311,8 +474,24 @@
 
                 await consumeSSE(response, event => {
                     if (event.type === 'error') streamError = event.msg || '请求失败';
+                    if (event.type === 'reasoning' && typeof event.text === 'string') {
+                        streamedReasoning += event.text;
+                        pendingReply.toggle.hidden = false;
+                        pendingReply.thinkingBody.textContent = streamedReasoning;
+                        const messages = document.getElementById('freeTalkMessages');
+                        messages.scrollTop = messages.scrollHeight;
+                    }
+                    if (event.type === 'content' && typeof event.text === 'string') {
+                        streamedReply += event.text;
+                        pendingReply.answer.textContent = streamedReply;
+                        const messages = document.getElementById('freeTalkMessages');
+                        messages.scrollTop = messages.scrollHeight;
+                    }
                 });
                 if (streamError) throw new Error(streamError);
+                if (imageUrl && freeTalkUploadedImageUrl === imageUrl) clearFreeTalkImage();
+                if (streamedReasoning) pendingReply.thinkingBody.innerHTML = renderMarkdown(streamedReasoning);
+                if (streamedReply) pendingReply.answer.innerHTML = renderMarkdown(streamedReply);
                 const refreshed = await loadFreeTalkHistory(true);
                 const currentAssistantCount = freeTalkHistory.filter(item => item.role === 'assistant').length;
                 if (refreshed && currentAssistantCount <= previousAssistantCount) {
@@ -320,21 +499,125 @@
                 }
             } catch (error) {
                 console.error('[随便聊聊] 发送失败:', error);
-                pendingReply.textContent = `发送失败：${error.message}`;
+                pendingReply.answer.textContent = `发送失败：${error.message}`;
             } finally {
                 freeTalkBusy = false;
-                sendButton.disabled = false;
-                freeTalkInput.disabled = false;
+                updateComposerControls();
                 freeTalkInput.focus();
             }
         }
 
+        document.getElementById('freeTalkImageButton').addEventListener('click', () => {
+            freeTalkImageInput.click();
+        });
+
+        document.getElementById('freeTalkImageUpload').addEventListener('click', async () => {
+            if (freeTalkImageUploading || !freeTalkImageDataUrl || freeTalkUploadedImageUrl) return;
+            freeTalkImageUploading = true;
+            document.getElementById('freeTalkImageStatus').textContent = '正在上传…';
+            updateComposerControls();
+            try {
+                const response = await fetch(`${API_BASE}/upload_image`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ img: freeTalkImageDataUrl })
+                });
+                const result = await response.json();
+                if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);
+                if (typeof result.url !== 'string' || !result.url.trim()) {
+                    throw new Error('上传响应缺少图片 URL');
+                }
+
+                freeTalkUploadedImageUrl = result.url;
+                freeTalkImageDataUrl = null;
+                const urlLink = document.getElementById('freeTalkImageUrl');
+                urlLink.href = result.url;
+                urlLink.textContent = result.url;
+                urlLink.hidden = false;
+                document.getElementById('freeTalkImageThumbnail').src = result.url;
+                document.getElementById('freeTalkImageStatus').textContent = '上传成功：';
+            } catch (error) {
+                console.error('[随便聊聊] 图片上传失败:', error);
+                document.getElementById('freeTalkImageStatus').textContent = `上传失败：${error.message}`;
+            } finally {
+                freeTalkImageUploading = false;
+                updateComposerControls();
+            }
+        });
+
+        freeTalkImageInput.addEventListener('change', () => {
+            const file = freeTalkImageInput.files && freeTalkImageInput.files[0];
+            if (!file) return;
+            freeTalkImageDataUrl = null;
+            freeTalkUploadedImageUrl = null;
+            const urlLink = document.getElementById('freeTalkImageUrl');
+            urlLink.removeAttribute('href');
+            urlLink.textContent = '';
+            urlLink.hidden = true;
+            document.getElementById('freeTalkImageStatus').textContent = '';
+            document.getElementById('freeTalkImagePreview').hidden = false;
+            if (!file.type.startsWith('image/')) {
+                document.getElementById('freeTalkImageName').textContent = '请选择图片文件';
+                document.getElementById('freeTalkImageThumbnail').removeAttribute('src');
+                freeTalkImageInput.value = '';
+                updateComposerControls();
+                return;
+            }
+
+            freeTalkImageReading = true;
+            document.getElementById('freeTalkImageName').textContent = `正在读取：${file.name}`;
+            document.getElementById('freeTalkImageThumbnail').removeAttribute('src');
+            updateComposerControls();
+            const reader = new FileReader();
+            reader.onload = () => {
+                freeTalkImageReading = false;
+                if (typeof reader.result !== 'string') {
+                    document.getElementById('freeTalkImageName').textContent = '图片读取失败';
+                    freeTalkImageInput.value = '';
+                    updateComposerControls();
+                    return;
+                }
+                freeTalkImageDataUrl = reader.result;
+                document.getElementById('freeTalkImageThumbnail').src = reader.result;
+                document.getElementById('freeTalkImageName').textContent = file.name;
+                document.getElementById('freeTalkImageStatus').textContent = '待上传';
+                updateComposerControls();
+            };
+            reader.onerror = () => {
+                console.error('[随便聊聊] 图片读取失败:', reader.error);
+                freeTalkImageReading = false;
+                document.getElementById('freeTalkImageName').textContent = '图片读取失败';
+                freeTalkImageDataUrl = null;
+                freeTalkImageInput.value = '';
+                updateComposerControls();
+            };
+            try {
+                reader.readAsDataURL(file);
+            } catch (error) {
+                freeTalkImageReading = false;
+                document.getElementById('freeTalkImageName').textContent = '图片读取失败';
+                freeTalkImageInput.value = '';
+                console.error('[随便聊聊] 图片读取失败:', error);
+                updateComposerControls();
+            }
+        });
+
+        document.getElementById('freeTalkImageRemove').addEventListener('click', () => {
+            clearFreeTalkImage();
+        });
+
         document.getElementById('freeTalkForm').addEventListener('submit', event => {
             event.preventDefault();
             const message = freeTalkInput.value.trim();
-            if (!message) return;
+            const imageUrl = freeTalkUploadedImageUrl;
+            if (freeTalkImageReading || freeTalkImageUploading) return;
+            if (freeTalkImageDataUrl && !imageUrl) {
+                document.getElementById('freeTalkImageStatus').textContent = '请先点击“上传图片”';
+                return;
+            }
+            if (!message && !imageUrl) return;
             freeTalkInput.value = '';
-            sendFreeTalk(message);
+            sendFreeTalk(message, imageUrl);
         });
 
         freeTalkInput.addEventListener('keydown', event => {
