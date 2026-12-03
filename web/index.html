@@ -830,6 +830,7 @@
             var three = null, mesh = null, geom = null;
             var fit = null;
             var params = null;
+        var alphaB64 = null;
             var timer = null, inflight = false, dirty = false, lastImage = null;
 
             function setStatus(text, isErr) {
@@ -859,21 +860,24 @@
                 var renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
                 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
                 renderer.setSize(w, h, false);
+                if ('outputEncoding' in renderer && THREE.sRGBEncoding) {
+                    renderer.outputEncoding = THREE.sRGBEncoding;
+                }
                 viewEl.appendChild(renderer.domElement);
 
                 var scene = new THREE.Scene();
-                var camera = new THREE.PerspectiveCamera(30, w / h, 0.1, 100);
-                camera.position.set(0, 0.1, 5.4);
+                var camera = new THREE.PerspectiveCamera(42, w / h, 0.1, 100);
+                camera.position.set(0, 0.08, 4.55);
 
-                scene.add(new THREE.HemisphereLight(0xffffff, 0x7d6aa8, 0.55));
-                var key = new THREE.DirectionalLight(0xffffff, 0.85);
-                key.position.set(1.8, 2.4, 3.2);
+                scene.add(new THREE.HemisphereLight(0xffffff, 0x6a5a88, 0.30));
+                var key = new THREE.DirectionalLight(0xffffff, 1.18);
+                key.position.set(2.3, 2.7, 2.7);
                 scene.add(key);
-                var fill = new THREE.DirectionalLight(0xc9d4ff, 0.38);
-                fill.position.set(-2.4, -0.6, 1.6);
+                var fill = new THREE.DirectionalLight(0xc9d4ff, 0.26);
+                fill.position.set(-2.6, -0.8, 1.2);
                 scene.add(fill);
-                var rim = new THREE.DirectionalLight(0xffd9c2, 0.32);
-                rim.position.set(-1.2, 1.8, -2.4);
+                var rim = new THREE.DirectionalLight(0xffd9c2, 0.50);
+                rim.position.set(-1.8, 1.5, -2.6);
                 scene.add(rim);
 
                 var controls = new THREE.OrbitControls(camera, renderer.domElement);
@@ -936,21 +940,30 @@
                 geom.computeBoundingSphere();
             }
 
-            function buildMesh(positions, indices) {
+            function buildMesh(positions, indices, colors) {
                 var t = ensureThree();
                 if (!t) return;
                 geom = new THREE.BufferGeometry();
                 geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
                 geom.setIndex(new THREE.BufferAttribute(indices, 1));
+                if (colors && colors.length === positions.length) {
+                    // u8 sRGB 顶点色 -> 线性浮点（否则整体发暗）
+                    var lin = new Float32Array(colors.length);
+                    for (var ci = 0; ci < colors.length; ci++) {
+                        lin[ci] = Math.pow(colors[ci] / 255, 2.2);
+                    }
+                    geom.setAttribute('color', new THREE.BufferAttribute(lin, 3));
+                }
                 if (mesh) {
                     t.scene.remove(mesh);
                     mesh.geometry.dispose();
                     mesh.material.dispose();
                 }
                 mesh = new THREE.Mesh(geom, new THREE.MeshStandardMaterial({
-                    color: 0xdcb59c,
-                    roughness: 0.62,
-                    metalness: 0.06,
+                    color: 0xffffff,
+                    vertexColors: !!(colors && colors.length),
+                    roughness: 0.72,
+                    metalness: 0.02,
                     side: THREE.DoubleSide
                 }));
                 t.scene.add(mesh);
@@ -1021,7 +1034,7 @@
                 faceFetch('/api/reparam', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ params: params })
+                    body: JSON.stringify(alphaB64 ? { params: params, alpha: alphaB64 } : { params: params })
                 }).then(function (r) {
                     if (!r.ok) throw new Error('HTTP ' + r.status);
                     return r.arrayBuffer();
@@ -1056,8 +1069,10 @@
                     params = res.params.slice();
                     var pos = new Float32Array(b64ToBytes(res.positions));
                     var idx = new Uint16Array(b64ToBytes(res.indices));
+                    var col = res.colors ? new Uint8Array(b64ToBytes(res.colors)) : null;
+                    alphaB64 = res.alpha || null;
                     fit = computeFit(pos);
-                    buildMesh(pos.slice(0), idx);
+                    buildMesh(pos.slice(0), idx, col);
                     writeVertices(pos);
                     buildSliders(params, res.groups);
                     setStatus('重建完成 · ' + res.ms + ' ms · ' + res.vert_count + ' 顶点');
