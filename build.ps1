@@ -9,6 +9,13 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
+
+# 统一的退出出口：保证双击运行时窗口一定停住，不会一闪而过
+function Exit-With([int]$code) {
+    if (-not $NoPause) { Read-Host '按回车退出' | Out-Null }
+    exit $code
+}
+
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $root
 
@@ -20,13 +27,23 @@ Write-Host ''
 $gcc = (Get-Command gcc.exe -ErrorAction SilentlyContinue)
 if (-not $gcc) {
     Write-Host '[错误] 找不到 gcc，请先把 MinGW 的 bin 目录加入 PATH' -ForegroundColor Red
-    exit 1
+    Exit-With 1
 }
 Write-Host ("[环境] gcc = {0}" -f $gcc.Source) -ForegroundColor DarkGray
 
-if (Get-Process FACER -ErrorAction SilentlyContinue) {
-    Write-Host '[错误] FACER.exe 正在运行，请先关闭 FACER 窗口再编译' -ForegroundColor Red
-    exit 1
+$running = Get-Process FACER -ErrorAction SilentlyContinue
+if ($running) {
+    Write-Host '[提示] FACER.exe 正在运行，先自动关闭 ...' -ForegroundColor Yellow
+    $running | Stop-Process -Force -ErrorAction SilentlyContinue
+    for ($i = 0; $i -lt 25; $i++) {
+        Start-Sleep -Milliseconds 200
+        if (-not (Get-Process FACER -ErrorAction SilentlyContinue)) { break }
+    }
+    if (Get-Process FACER -ErrorAction SilentlyContinue) {
+        Write-Host '[错误] 无法自动关闭 FACER.exe，请手动结束该进程后重试' -ForegroundColor Red
+        Exit-With 1
+    }
+    Write-Host '[提示] 已关闭，继续编译' -ForegroundColor DarkGray
 }
 
 if (-not (Test-Path 'dist')) { New-Item -ItemType Directory -Path 'dist' | Out-Null }
@@ -52,21 +69,19 @@ $rc = $LASTEXITCODE
 if ($rc -ne 0) {
     Write-Host ''
     Write-Host '[失败] 编译未通过，请查看上方 gcc 的具体报错' -ForegroundColor Red
-    if (-not $NoPause) { Read-Host '按回车退出' | Out-Null }
-    exit $rc
+    Exit-With $rc
 }
 
 Write-Host ''
 Write-Host '[2/2] 同步静态资源到 dist ...'
 Copy-Item 'cacert.pem' 'dist/' -Force -ErrorAction SilentlyContinue
-Copy-Item 'icon.ico' 'dist/' -Force -ErrorAction SilentlyContinue
 if (Test-Path 'web') {
     robocopy 'web' 'dist/web' /E /NFL /NDL /NJH /NJS /nc /ns /np | Out-Null
 }
 
 if (-not (Test-Path 'dist/FACER.exe')) {
     Write-Host '[错误] gcc 返回 0 但没有产出 dist\FACER.exe' -ForegroundColor Red
-    exit 1
+    Exit-With 1
 }
 
 $exe = Get-Item 'dist/FACER.exe'
@@ -80,5 +95,4 @@ if ($Run) {
     Start-Process -FilePath 'dist\FACER.exe' -WorkingDirectory 'dist'
 }
 
-if (-not $NoPause) { Read-Host '按回车退出' | Out-Null }
-exit 0
+Exit-With 0
