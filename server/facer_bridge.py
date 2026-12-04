@@ -302,10 +302,11 @@ def apply_skin(bgr, skin, ldm=None):
                     wmap = np.maximum(wmap, masks[key] * min(1.0, val))
         wmap = np.clip(wmap, 0.0, 1.0)
         # 「填沟」：low 用大核跨过皱纹但保留肤色走向，diff>0 即为局部凹陷
-        low = cv2.GaussianBlur(f, (0, 0), 4.0)
+        sigma = float(np.clip(w_img / 400.0, 3.0, 7.5))     # 核随图宽自适应
+        low = cv2.GaussianBlur(f, (0, 0), sigma)
         diff = low - f
-        t = np.clip(diff / 11.0, 0.0, 1.0)                      # 浅纹按比例，深纹饱和
-        guard = np.clip(1.0 - (diff - 26.0) / 55.0, 0.0, 1.0)   # 镜框/眼线等极强边不碰
+        t = np.clip(diff / 7.0, 0.0, 1.0)                       # 浅纹也能补满，深纹饱和
+        guard = np.clip(1.0 - (diff - 48.0) / 70.0, 0.0, 1.0)   # 镜框/眼线等极强边不碰
         out = np.clip(f + diff * t * guard * wmap[..., None], 0, 255).astype(np.uint8)
 
     # 2) 磨皮：整体柔化（比去皱更广、更柔）
@@ -562,7 +563,6 @@ def _api_turntable():
             _bgr = cv2.cvtColor(np.asarray(ori), cv2.COLOR_RGB2BGR)
             ori = Image.fromarray(cv2.cvtColor(apply_skin(_bgr, skin, ldm), cv2.COLOR_BGR2RGB))
         with LOCK:
-            trans, im224 = detect_primary(ori)
             im224 = im224.to(STATE["device"])
             model = STATE["model"]
             with torch.no_grad():
