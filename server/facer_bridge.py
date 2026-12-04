@@ -218,29 +218,55 @@ def alpha_to_verts(alpha257, model):
     return v3d[0].detach().cpu().numpy().astype(np.float32)
 
 
-def _region_masks(h, w, trans):
-    """按 224 空间归一化坐标生成各皱纹区的柔边 mask。"""
-    w0, h0, s_tr, tx, ty = (float(trans[i]) for i in range(5))
-    left = w0 * s_tr / 2 - 112 + (tx - w0 / 2) * s_tr
-    up = h0 * s_tr / 2 - 112 + (h0 / 2 - ty) * s_tr
-    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
-    nx = (xx * s_tr - left) / 224.0
-    ny = (yy * s_tr - up) / 224.0 - 0.13
+def _region_masks(h, w, ldm):
+    """按 106 点 landmark 生成五个去皱分区的柔边 mask（原图坐标）。"""
+    y_chin = float(ldm[14, 1])          # 下巴
+    x_l = float(ldm[0, 0])              # 左轮廓
+    x_r = float(ldm[32, 0])             # 右轮廓
+    brow_y = float((ldm[35, 1] + ldm[45, 1]) / 2.0)   # 眉上缘
+    fw = max(1.0, x_r - x_l)
+    fh = max(1.0, y_chin - brow_y)
+    cx = (x_l + x_r) / 2.0
+    eye_y = float((ldm[66, 1] + ldm[83, 1]) / 2.0)
 
-    def ell(cx, cy, rx, ry):
-        v = 1.0 - (((nx - cx) / rx) ** 2 + ((ny - cy) / ry) ** 2)
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+
+    def ell(cx_, cy_, rx, ry):
+        v = 1.0 - (((xx - cx_) / max(1.0, rx)) ** 2 + ((yy - cy_) / max(1.0, ry)) ** 2)
         return np.clip(v, 0.0, 1.0).astype(np.float32)
 
+    def band(p0, p1, r):
+        px, py = xx - p0[0], yy - p0[1]
+        dx, dy = p1[0] - p0[0], p1[1] - p0[1]
+        l2 = max(1.0, dx * dx + dy * dy)
+        t = np.clip((px * dx + py * dy) / l2, 0.0, 1.0)
+        dist = np.sqrt((px - t * dx) ** 2 + (py - t * dy) ** 2)
+        return np.clip(1.0 - dist / max(1.0, r), 0.0, 1.0).astype(np.float32)
+
     return {
-        "forehead": ell(0.50, 0.20, 0.33, 0.15),
-        "glabella": ell(0.50, 0.36, 0.11, 0.08),
-        "crow": np.maximum(ell(0.25, 0.41, 0.11, 0.08), ell(0.75, 0.41, 0.11, 0.08)),
-        "nasolabial": np.maximum(ell(0.33, 0.63, 0.09, 0.14), ell(0.67, 0.63, 0.09, 0.14)),
-        "marionette": np.maximum(ell(0.37, 0.79, 0.09, 0.08), ell(0.63, 0.79, 0.09, 0.08)),
+        # 抬头纹：眉上方一条横带
+        "forehead": ell(cx, brow_y - 0.055 * fh, 0.40 * fw, 0.070 * fh),
+        # 川字纹：两眉之间
+        "glabella": ell(cx, brow_y - 0.020 * fh, 0.09 * fw, 0.040 * fh),
+        # 鱼尾纹：左右眼外角向外
+        "crow": np.maximum(
+            ell(ldm[0, 0] + 0.055 * fw, eye_y, 0.075 * fw, 0.050 * fh),
+            ell(ldm[32, 0] - 0.055 * fw, eye_y, 0.075 * fw, 0.050 * fh),
+        ),
+        # 法令纹：鼻翼到嘴角的斜带
+        "nasolabial": np.maximum(
+            band((ldm[56, 0], ldm[56, 1]), (ldm[84, 0], ldm[84, 1]), 0.055 * fw),
+            band((ldm[61, 0], ldm[61, 1]), (ldm[103, 0], ldm[103, 1]), 0.055 * fw),
+        ),
+        # 嘴角纹：嘴角下方
+        "marionette": np.maximum(
+            ell(ldm[84, 0], ldm[84, 1] + 0.045 * fh, 0.07 * fw, 0.06 * fh),
+            ell(ldm[103, 0], ldm[103, 1] + 0.045 * fh, 0.07 * fw, 0.06 * fh),
+        ),
     }
 
 
-def apply_skin(bgr, skin, trans=None):
+def apply_skin(bgr, skin, ldm=None):
     """按固定顺序应用皮肤参数（含分区去皱）。"""
     out = bgr
     try:
@@ -269,8 +295,8 @@ def apply_skin(bgr, skin, trans=None):
         f = out.astype(np.float32)
         h_img, w_img = f.shape[:2]
         wmap = np.full((h_img, w_img), max(0.0, min(1.0, wrinkle)), dtype=np.float32)
-        if trans is not None and any(v > 0.0 for v in regions.values()):
-            masks = _region_masks(h_img, w_img, trans)
+        if ldm is not None and any(v > 0.0 for v in regions.values()):
+            masks = _region_masks(h_img, w_img, ldm)
             for key, val in regions.items():
                 if val > 0.0 and key in masks:
                     wmap = np.maximum(wmap, masks[key] * min(1.0, val))
@@ -340,7 +366,8 @@ def detect_primary(im):
     landmarks[:, -1] = H - 1 - landmarks[:, -1]
     trans_params, im224, _lm, _ = align_img(im, landmarks, inst.lm3d_std)
     im224 = torch.tensor(np.array(im224) / 255., dtype=torch.float32).permute(2, 0, 1).unsqueeze(0)
-    return trans_params, im224
+    ldm_all = np.asarray(results, dtype=np.float32)[:, :2].copy()
+    return trans_params, im224, ldm_all
 
 
 def subdivide_mesh(v, f, attrs=None):
@@ -530,10 +557,10 @@ def _api_turntable():
     try:
         ori = decode_data_url(data)
         with LOCK:
-            trans, im224 = detect_primary(ori)
+            trans, im224, ldm = detect_primary(ori)
         if skin:
             _bgr = cv2.cvtColor(np.asarray(ori), cv2.COLOR_RGB2BGR)
-            ori = Image.fromarray(cv2.cvtColor(apply_skin(_bgr, skin, trans), cv2.COLOR_BGR2RGB))
+            ori = Image.fromarray(cv2.cvtColor(apply_skin(_bgr, skin, ldm), cv2.COLOR_BGR2RGB))
         with LOCK:
             trans, im224 = detect_primary(ori)
             im224 = im224.to(STATE["device"])

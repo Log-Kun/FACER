@@ -916,6 +916,10 @@
         var skinState = { wrinkle: 0, smooth: 0, even: 0, whiten: 0,
             wrinkle_forehead: 0, wrinkle_glabella: 0, wrinkle_crow: 0,
             wrinkle_nasolabial: 0, wrinkle_marionette: 0 };
+        (function () {
+            var m = /[?&]skinw=([\d.]+)/.exec(location.search);
+            if (m) skinState.wrinkle = parseFloat(m[1]);
+        })();
         var SKIN_DEFS = [
             { key: 'smooth', label: '磨皮' },
             { key: 'even', label: '肤色均匀' },
@@ -1069,7 +1073,7 @@
                 clearTimeout(ttTimer);
                 ttTimer = setTimeout(function () {
                     if (lastImage && !ttBusy) renderTurntable();
-                }, 2500);
+                }, 1000);
             }
 
 
