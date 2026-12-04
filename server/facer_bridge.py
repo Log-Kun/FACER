@@ -2,7 +2,6 @@
 """FACER × 3DDFA-V3 本地桥接服务（127.0.0.1:5003）
 
 - POST   {image: dataURL}      → 62 维参数 + 顶点 + 三角面
-- POST /api/reparam      {params: [62]}        → 新的顶点（二进制 float32）
 - GET  /api/health                             → 就绪状态
 
 模型常驻内存，只加载一次；推理在 GPU，重建只用 CPU 解码（毫秒级）。

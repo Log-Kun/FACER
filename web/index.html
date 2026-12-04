@@ -1006,7 +1006,7 @@
             }
 
 
-            function reconstruct(dataUrl) {
+            function analyzeImage(dataUrl) {
                 lastImage = dataUrl;
                 openPanel();
                 origEl.innerHTML = '';
@@ -1018,7 +1018,7 @@
                 renderTurntable();
             }
 
-            window.faceAnalyze = reconstruct;
+            window.faceAnalyze = analyzeImage;
 
             function checkHealth() {
                 faceFetch('/api/health').then(function (r) {
@@ -1066,7 +1066,7 @@
                     return r.blob();
                 }).then(function (blob) {
                     var reader = new FileReader();
-                    reader.onload = function () { reconstruct(String(reader.result)); };
+                    reader.onload = function () { analyzeImage(String(reader.result)); };
                     reader.readAsDataURL(blob);
                 }).catch(function (e) {
                     setStatus('示例图加载失败：' + e.message, true);
