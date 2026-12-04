@@ -216,6 +216,62 @@ def alpha_to_verts(alpha257, model):
     return v3d[0].detach().cpu().numpy().astype(np.float32)
 
 
+def uv_texture(model, alpha_np, im224, ori_pil, trans, res=1024, quality=88):
+    """把原图投影到 UV 空间，返回 (jpeg_base64, uv_uint16_bytes)。
+
+    texel -> 224 像素坐标(由 UV 栅格化得到) -> align_img 逆变换 -> 原图采样。
+    """
+    import base64
+    from io import BytesIO
+    import numpy as np
+    import torch
+    import torch.nn.functional as F
+    from PIL import Image
+    from model.recon import process_uv
+    from util.cpu_renderer import MeshRenderer_UV_cpu
+
+    dev = STATE["device"]
+    alpha_t = torch.tensor(alpha_np, dtype=torch.float32, device=dev).view(1, 257)
+    d = model.split_alpha(alpha_t)
+    shape = model.compute_shape(d["id"], d["exp"])
+    rot = model.compute_rotation(d["angle"])
+    v3d = model.to_camera(model.transform(shape, rot, d["trans"]).clone())
+    v2d = model.to_image(v3d)[0]
+
+    uv_np = process_uv(model.uv_coords.detach().cpu().numpy().copy(), res, res)
+    uv_t = ((torch.tensor(uv_np, dtype=torch.float32) / (res - 1)) - 0.5) * 2
+    uvr = MeshRenderer_UV_cpu(res)
+    feat = torch.cat([v2d / 224.0, torch.ones(v2d.shape[0], 1, device=dev)], dim=1).unsqueeze(0)
+    with torch.no_grad():
+        mask, _d, featmap, _ = uvr(uv_t.unsqueeze(0).clone().cpu(), model.tri.cpu(), feat.cpu())
+    xy = featmap[0, :2] * 224.0
+
+    w0, h0, sc, tx, ty = (float(trans[i]) for i in range(5))
+    left = w0 * sc / 2 - 112 + (tx - w0 / 2) * sc
+    up = h0 * sc / 2 - 112 + (h0 / 2 - ty) * sc
+    ox = (xy[0] + left) / sc
+    oy = (xy[1] + up) / sc
+
+    ori_np = np.array(ori_pil, dtype=np.float32, copy=True)
+    ori_t = torch.from_numpy(ori_np).to(dev).permute(2, 0, 1).unsqueeze(0) / 255.0
+    gx = ox * 2.0 / ori_pil.size[0] - 1.0
+    gy = oy * 2.0 / ori_pil.size[1] - 1.0
+    grid = torch.stack([gx, gy], dim=-1).unsqueeze(0).to(dev)
+    tex = F.grid_sample(ori_t, grid, mode="bilinear", align_corners=False)[0]
+
+    m = mask.to(dev).reshape(res, res)
+    fill = torch.tensor([0.78, 0.66, 0.58], device=dev).view(3, 1, 1)
+    comp = tex * m + fill * (1 - m)
+    arr = (comp.clamp(0, 1).permute(1, 2, 0).cpu().numpy() * 255).astype(np.uint8)
+
+    buf = BytesIO()
+    Image.fromarray(arr).save(buf, format="JPEG", quality=quality, optimize=True)
+    b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+
+    uv_q = np.clip(np.round(uv_np[:, :2] / (res - 1) * 65535), 0, 65535).astype(np.uint16)
+    return b64, uv_q.tobytes()
+
+
 def alpha_to_colors(alpha257, model, input_img=None, ori_img=None, trans=None):
     """257 维 → (35709, 3) 顶点色。
 
@@ -307,9 +363,19 @@ def reconstruct():
     STATE["alpha_base"] = alpha
     STATE["params_base"] = params
 
+    tex_b64, uv_bytes, tex_ms = None, b"", 0.0
+    try:
+        _t1 = __import__("time").time()
+        with LOCK:
+            tex_b64, uv_bytes = uv_texture(model, alpha, im_tensor, im, _trans, res=1024)
+        tex_ms = (__import__("time").time() - _t1) * 1000
+    except Exception as exc:  # 纹理失败不影响几何链路
+        app.logger.warning("uv_texture failed: %s", exc)
+
     return jsonify({
         "ok": True,
         "ms": round(ms, 1),
+        "tex_ms": round(tex_ms, 1),
         "params": params,
         "groups": GROUPS,
         "positions": base64.b64encode(verts.tobytes()).decode(),
@@ -318,6 +384,8 @@ def reconstruct():
         "indices": base64.b64encode(STATE["tri"].astype(np.uint16).tobytes()).decode(),
         "vert_count": int(verts.shape[0]),
         "tri_count": int(STATE["tri"].shape[0]),
+        "texture": tex_b64,
+        "uv": base64.b64encode(uv_bytes).decode() if uv_bytes else None,
     })
 
 

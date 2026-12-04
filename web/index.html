@@ -832,6 +832,7 @@
             var fit = null;
             var params = null;
         var alphaB64 = null;
+            var texUv = null, texDataUrl = null;
         // 深度补偿系数：?depth=1.25 会把 z 拉伸 25%（默认 1.0 不改变几何）
         var depthScale = (function () {
             var m = location.search.match(/[?&]depth=([\d.]+)/);
@@ -955,6 +956,23 @@
                 geom.computeBoundingSphere();
             }
 
+            function applyTexture(url) {
+                if (!geom || !mesh || !mesh.material) return;
+                var img = new Image();
+                img.onload = function () {
+                    var tex = new THREE.Texture(img);
+                    tex.flipY = true;
+                    tex.needsUpdate = true;
+                    tex.minFilter = THREE.LinearFilter;
+                    tex.magFilter = THREE.LinearFilter;
+                    mesh.material.map = tex;
+                    mesh.material.vertexColors = false;
+                    mesh.material.color.set(0xffffff);
+                    mesh.material.needsUpdate = true;
+                };
+                img.src = url;
+            }
+
             function buildMesh(positions, indices, colors) {
                 var t = ensureThree();
                 if (!t) return;
@@ -981,6 +999,12 @@
                     metalness: 0.02,
                     side: THREE.DoubleSide
                 }));
+                if (texUv) {
+                    geom.setAttribute('uv', new THREE.BufferAttribute(texUv, 2));
+                }
+                if (texDataUrl) {
+                    applyTexture(texDataUrl);
+                }
                 t.scene.add(mesh);
                 resize();
             }
@@ -1098,10 +1122,21 @@
                     var col = res.colors ? new Uint8Array(b64ToBytes(res.colors)) : null;
                     alphaB64 = res.alpha || null;
                     fit = computeFit(pos);
+                    texUv = null;
+                    texDataUrl = null;
+                    var wantTex = /[?&]tex=1/.test(location.search);
+                    if (wantTex && res.uv && res.texture) {
+                        var uvRaw = new Uint16Array(b64ToBytes(res.uv));
+                        texUv = new Float32Array(uvRaw.length);
+                        for (var ui = 0; ui < uvRaw.length; ui++) {
+                            texUv[ui] = uvRaw[ui] / 65535;
+                        }
+                        texDataUrl = 'data:image/jpeg;base64,' + res.texture;
+                    }
                     buildMesh(pos.slice(0), idx, col);
                     writeVertices(pos);
                     buildSliders(params, res.groups);
-                    setStatus('重建完成 · ' + res.ms + ' ms · ' + res.vert_count + ' 顶点');
+                    setStatus('重建完成 · ' + res.ms + ' ms' + (res.tex_ms ? '（纹理 +' + res.tex_ms + ' ms）' : '') + ' · ' + res.vert_count + ' 顶点');
                 }).catch(function (e) {
                     setStatus('重建失败：' + e.message + '（3D 服务是否启动？）', true);
                 });
