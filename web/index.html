@@ -218,6 +218,8 @@
 
         body.face-open .face-panel { display: flex; }
 
+        .face-panel-head h2 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .face-panel-head .face-set, .face-panel-head .face-close { flex: 0 0 auto; white-space: nowrap; }
         .face-panel-head { display: flex; align-items: center; justify-content: space-between; }
         .face-panel-head h2 { margin: 0; font-size: 15px; font-weight: 600; }
         .face-server {
@@ -766,12 +768,12 @@
     <aside class="face-panel" id="facePanel" aria-label="3D 面部分析">
         <div class="face-panel-head">
             <h2>3D 面部分析 · 3DDFA-V3</h2>
-            <span class="face-server" id="faceServerInfo" title="当前 3D 服务地址"></span>
-            <button class="face-set" id="faceServerBtn" type="button">设置</button>
+            <button class="face-set" id="faceHdBtn" type="button" title="服务端 1024² 高清渲染">高清</button>
+                    <button class="face-set" id="faceServerBtn" type="button">设置</button>
             <button class="face-close" id="faceClose" type="button">收起</button>
         </div>
         <div class="face-original" id="faceOriginal"><span class="face-empty">选择图片后显示原图</span></div>
-        <div class="face-view" id="faceView"><span class="face-badge">3D 预览 · 可拖拽旋转</span></div>
+        <div class="face-view" id="faceView"><span class="face-badge">3D 预览 · 可拖拽旋转</span><img id="faceHd" alt="" style="display:none;position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#fff;z-index:3"></div>
         <div class="face-status" id="faceStatus"></div>
         <div class="face-params" id="faceParams">
             <div class="face-empty-hint">选择图片后自动重建<br>这里会列出 62 维可拖动参数</div>
@@ -832,7 +834,6 @@
             var fit = null;
             var params = null;
         var alphaB64 = null;
-            var texUv = null, texDataUrl = null;
         // 深度补偿系数：?depth=1.25 会把 z 拉伸 25%（默认 1.0 不改变几何）
         var depthScale = (function () {
             var m = location.search.match(/[?&]depth=([\d.]+)/);
@@ -956,22 +957,6 @@
                 geom.computeBoundingSphere();
             }
 
-            function applyTexture(url) {
-                if (!geom || !mesh || !mesh.material) return;
-                var img = new Image();
-                img.onload = function () {
-                    var tex = new THREE.Texture(img);
-                    tex.flipY = true;
-                    tex.needsUpdate = true;
-                    tex.minFilter = THREE.LinearFilter;
-                    tex.magFilter = THREE.LinearFilter;
-                    mesh.material.map = tex;
-                    mesh.material.vertexColors = false;
-                    mesh.material.color.set(0xffffff);
-                    mesh.material.needsUpdate = true;
-                };
-                img.src = url;
-            }
 
             function buildMesh(positions, indices, colors) {
                 var t = ensureThree();
@@ -1009,12 +994,6 @@
                     metalness: 0.02,
                     side: THREE.DoubleSide
                 }));
-                if (texUv) {
-                    geom.setAttribute('uv', new THREE.BufferAttribute(texUv, 2));
-                }
-                if (texDataUrl) {
-                    applyTexture(texDataUrl);
-                }
                 t.scene.add(mesh);
                 resize();
             }
@@ -1132,17 +1111,6 @@
                     var col = res.colors ? new Uint8Array(b64ToBytes(res.colors)) : null;
                     alphaB64 = res.alpha || null;
                     fit = computeFit(pos);
-                    texUv = null;
-                    texDataUrl = null;
-                    var wantTex = !/[?&]tex=0/.test(location.search);   // 默认用 UV 贴图，?tex=0 关闭
-                    if (wantTex && res.uv && res.texture) {
-                        var uvRaw = new Uint16Array(b64ToBytes(res.uv));
-                        texUv = new Float32Array(uvRaw.length);
-                        for (var ui = 0; ui < uvRaw.length; ui++) {
-                            texUv[ui] = uvRaw[ui] / 65535;
-                        }
-                        texDataUrl = 'data:image/jpeg;base64,' + res.texture;
-                    }
                     buildMesh(pos.slice(0), idx, col);
                     writeVertices(pos);
                     buildSliders(params, res.groups);
@@ -1181,6 +1149,39 @@
             if (closeBtn) closeBtn.addEventListener('click', closePanel);
             var serverBtn = document.getElementById('faceServerBtn');
             if (serverBtn) serverBtn.addEventListener('click', askFaceServer);
+
+            var hdBtn = document.getElementById('faceHdBtn');
+            if (hdBtn) {
+                hdBtn.addEventListener('click', function () {
+                    if (!lastImage) { setStatus('先选一张图，再点「高清」', true); return; }
+                    hdBtn.disabled = true;
+                    setStatus('高清渲染中…（约 2–3 秒）', false);
+                    faceFetch('/api/render', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ image: lastImage, res: 1024 })
+                    }).then(function (r) {
+                        return r.json();
+                    }).then(function (d) {
+                        hdBtn.disabled = false;
+                        if (!d.ok) { setStatus('高清渲染失败：' + (d.error || '未知错误'), true); return; }
+                        var img = document.getElementById('faceHd');
+                        img.src = 'data:image/png;base64,' + d.image;
+                        img.style.display = 'block';
+                        setStatus('高清渲染完成 · ' + Math.round(d.ms) + ' ms · ' + d.res + '²', false);
+                    }).catch(function () {
+                        hdBtn.disabled = false;
+                        setStatus('高清渲染请求失败（3D 服务是否在线？）', true);
+                    });
+                });
+                // 重新选图 / 拖参数时把高清图收起来，回到实时 3D
+                if (imageInput) {
+                    imageInput.addEventListener('change', function () {
+                        var img = document.getElementById('faceHd');
+                        if (img) { img.style.display = 'none'; img.removeAttribute('src'); }
+                    }, true);
+                }
+            }
 
             function checkHealth() {
                 faceFetch('/api/health').then(function (r) {

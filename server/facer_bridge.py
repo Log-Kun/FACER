@@ -252,92 +252,6 @@ def detect_primary(im):
     return trans_params, im224
 
 
-def uv_texture(model, alpha_np, im224, ori_pil, trans, res=1024, quality=88):
-    """把原图投影到 UV 空间，返回 (jpeg_base64, uv_uint16_bytes)。
-
-    texel -> 224 像素坐标(由 UV 栅格化得到) -> align_img 逆变换 -> 原图采样。
-    """
-    import base64
-    from io import BytesIO
-    import numpy as np
-    import torch
-    import torch.nn.functional as F
-    from PIL import Image
-    from model.recon import process_uv
-    from util.cpu_renderer import MeshRenderer_UV_cpu
-
-    dev = STATE["device"]
-    alpha_t = torch.tensor(alpha_np, dtype=torch.float32, device=dev).view(1, 257)
-    d = model.split_alpha(alpha_t)
-    shape = model.compute_shape(d["id"], d["exp"])
-    rot = model.compute_rotation(d["angle"])
-    v3d = model.to_camera(model.transform(shape, rot, d["trans"]).clone())
-    v2d = model.to_image(v3d)[0]
-
-    uv_np = process_uv(model.uv_coords.detach().cpu().numpy().copy(), res, res)
-    uv_t = ((torch.tensor(uv_np, dtype=torch.float32) / (res - 1)) - 0.5) * 2
-    uvr = MeshRenderer_UV_cpu(res)
-    feat = torch.cat([v2d / 224.0, torch.ones(v2d.shape[0], 1, device=dev)], dim=1).unsqueeze(0)
-    with torch.no_grad():
-        mask, _d, featmap, _ = uvr(uv_t.unsqueeze(0).clone().cpu(), model.tri.cpu(), feat.cpu())
-    xy = featmap[0, :2] * 224.0
-
-    w0, h0, sc, tx, ty = (float(trans[i]) for i in range(5))
-    left = w0 * sc / 2 - 112 + (tx - w0 / 2) * sc
-    up = h0 * sc / 2 - 112 + (h0 / 2 - ty) * sc
-    ox = (xy[0] + left) / sc
-    oy = (xy[1] + up) / sc
-
-    ori_np = np.array(ori_pil, dtype=np.float32, copy=True)
-    ori_t = torch.from_numpy(ori_np).to(dev).permute(2, 0, 1).unsqueeze(0) / 255.0
-    gx = ox * 2.0 / ori_pil.size[0] - 1.0
-    gy = oy * 2.0 / ori_pil.size[1] - 1.0
-    grid = torch.stack([gx, gy], dim=-1).unsqueeze(0).to(dev)
-    tex = F.grid_sample(ori_t, grid, mode="bilinear", align_corners=False)[0]
-
-    m = mask.to(dev).reshape(res, res)
-    fill = torch.tensor([0.78, 0.66, 0.58], device=dev).view(3, 1, 1)
-    comp = tex * m + fill * (1 - m)
-    arr = (comp.clamp(0, 1).permute(1, 2, 0).cpu().numpy() * 255).astype(np.uint8)
-
-    # UV 岛接缝：同一 texel 的 224 坐标在跨岛处会跳变，直接采样会拉出条纹/重影。
-    # 用坐标梯度找出这些 texel，再 inpaint 补掉。
-    try:
-        import cv2
-        xy_np = xy.detach().cpu().numpy()
-        gx = np.abs(np.diff(xy_np[0], axis=1, prepend=xy_np[0][:, :1]))
-        gy = np.abs(np.diff(xy_np[1], axis=0, prepend=xy_np[1][:1, :]))
-        bad = (((gx > 6.0) | (gy > 6.0)) & (m.cpu().numpy() > 0.5)).astype(np.uint8)
-        if bad.any():
-            bad = cv2.dilate(bad, np.ones((3, 3), np.uint8), iterations=2)
-            arr = cv2.inpaint(arr, bad, 6, cv2.INPAINT_TELEA)
-        seam_px = int(bad.sum())
-    except Exception as exc:  # 去接缝失败不应影响主流程
-        print("[tex] seam fix skipped:", exc)
-        seam_px = -1
-
-    buf = BytesIO()
-    if os.environ.get("UV_DEBUG"):
-        step = max(res // 10, 1)
-        arr[::step, :] = [255, 0, 0]
-        arr[:, ::step] = [0, 0, 255]
-        k = max(res // 8, 1)
-        arr[:k, :k] = [255, 0, 0]
-        arr[:k, -k:] = [0, 255, 0]
-        arr[-k:, :k] = [0, 0, 255]
-        arr[-k:, -k:] = [255, 255, 0]
-
-    Image.fromarray(arr).save(buf, format="JPEG", quality=quality, optimize=True)
-    b64 = base64.b64encode(buf.getvalue()).decode("ascii")
-    try:
-        print(f"[tex] seam_px={seam_px} res={res}")
-    except Exception:
-        pass
-
-    uv_q = np.clip(np.round(uv_np[:, :2] / (res - 1) * 65535), 0, 65535).astype(np.uint16)
-    return b64, uv_q.tobytes()
-
-
 def alpha_to_colors(alpha257, model, input_img=None, ori_img=None, trans=None):
     """257 维 → (35709, 3) 顶点色。
 
@@ -431,19 +345,10 @@ def reconstruct():
     STATE["alpha_base"] = alpha
     STATE["params_base"] = params
 
-    tex_b64, uv_bytes, tex_ms = None, b"", 0.0
-    try:
-        _t1 = __import__("time").time()
-        with LOCK:
-            tex_b64, uv_bytes = uv_texture(model, alpha, im_tensor, im, _trans, res=1024)
-        tex_ms = (__import__("time").time() - _t1) * 1000
-    except Exception as exc:  # 纹理失败不影响几何链路
-        app.logger.warning("uv_texture failed: %s", exc)
 
     return jsonify({
         "ok": True,
         "ms": round(ms, 1),
-        "tex_ms": round(tex_ms, 1),
         "params": params,
         "groups": GROUPS,
         "positions": base64.b64encode(verts.tobytes()).decode(),
@@ -452,8 +357,81 @@ def reconstruct():
         "indices": base64.b64encode(STATE["tri"].astype(np.uint16).tobytes()).decode(),
         "vert_count": int(verts.shape[0]),
         "tri_count": int(STATE["tri"].shape[0]),
-        "texture": tex_b64,
-        "uv": base64.b64encode(uv_bytes).decode() if uv_bytes else None,
+    })
+
+
+@app.post("/api/render")
+def render():
+    """服务端高清渲染：解码图片 → 检测 → 重建 → 顶点色光栅化 → PNG。
+
+    参数：image(dataURL)、res(默认 1024)、yaw(度，默认 0)
+    """
+    import time as _time
+    from io import BytesIO
+
+    from PIL import Image as _Image
+    from util.cpu_renderer import MeshRenderer_cpu
+
+    if not STATE["ready"]:
+        return jsonify({"ok": False, "error": STATE["error"] or "模型尚未加载完成"}), 503
+    body = request.get_json(silent=True) or {}
+    data_url = body.get("image")
+    if not data_url:
+        return jsonify({"ok": False, "error": "缺少 image 字段"}), 400
+    try:
+        im = decode_data_url(data_url)
+    except Exception as exc:
+        return jsonify({"ok": False, "error": f"图片解析失败: {exc}"}), 400
+
+    res = int(body.get("res", 1024))
+    res = max(256, min(res, 1536))
+    yaw = float(body.get("yaw", 0.0))
+    model = STATE["model"]
+    t0 = _time.time()
+
+    with LOCK:
+        _trans, im_tensor = detect_primary(im)
+        im_tensor = im_tensor.to(STATE["device"])
+        with torch.no_grad():
+            model.input_img = im_tensor
+            alpha = model.net_recon(im_tensor)[0].detach().cpu().numpy()
+        verts = alpha_to_verts(alpha, model)
+        ori_np = np.asarray(im).astype(np.float32) / 255.0
+        ori_t = torch.from_numpy(ori_np).to(STATE["device"])
+        colors = alpha_to_colors(alpha, model, im_tensor, ori_t, _trans)
+
+    if yaw:
+        th = np.deg2rad(yaw)
+        c, s_ = np.cos(th), np.sin(th)
+        rot = np.array([[c, 0, s_], [0, 1, 0], [-s_, 0, c]], dtype=np.float32)
+        verts = verts @ rot.T
+
+    FOV = 2 * np.arctan(112.0 / 1015) * 180 / np.pi
+    renderer = MeshRenderer_cpu(rasterize_fov=FOV, znear=5.0, zfar=15.0, rasterize_size=res)
+    vv = torch.from_numpy(np.array(verts, dtype=np.float32, copy=True)).unsqueeze(0)
+    ff = torch.from_numpy(STATE["tri"].astype(np.int64).copy())
+    cc = torch.from_numpy(np.asarray(colors, np.float32).copy()).unsqueeze(0) / 255.0
+    with torch.no_grad():
+        _m, _d, img, _ = renderer(vv, ff, cc)
+
+    arr = (img[0].clamp(0, 1).permute(1, 2, 0).cpu().numpy() * 255).astype(np.uint8)
+    alpha_mask = np.asarray(_m.detach().cpu() if hasattr(_m, "detach") else _m).squeeze()
+    alpha_mask = alpha_mask.reshape(arr.shape[0], arr.shape[1])
+    alpha_mask = np.clip(alpha_mask, 0, 1)
+    try:
+        import cv2
+        alpha_mask = cv2.GaussianBlur(alpha_mask, (3, 3), 0.8)
+    except Exception:
+        pass
+    rgba = np.dstack([arr, (alpha_mask * 255).astype(np.uint8)])
+    ms = (_time.time() - t0) * 1000
+    buf = BytesIO()
+    _Image.fromarray(rgba, "RGBA").save(buf, format="PNG", optimize=True)
+    return jsonify({
+        "ok": True,
+        "ms": round(ms, 1),
+        "res": res,
+        "image": base64.b64encode(buf.getvalue()).decode("ascii"),
     })
 
 
