@@ -563,6 +563,8 @@ def main():
 
     global TOKEN
     TOKEN = (args.token or "").strip()
+    os.environ["FACE_TOKEN"] = TOKEN
+    CONF["token"] = TOKEN
 
     print("[bridge] 设备 " + str(args.device), flush=True)
     init_model()
