@@ -1134,7 +1134,7 @@
                     fit = computeFit(pos);
                     texUv = null;
                     texDataUrl = null;
-                    var wantTex = /[?&]tex=1/.test(location.search);
+                    var wantTex = !/[?&]tex=0/.test(location.search);   // 默认用 UV 贴图，?tex=0 关闭
                     if (wantTex && res.uv && res.texture) {
                         var uvRaw = new Uint16Array(b64ToBytes(res.uv));
                         texUv = new Float32Array(uvRaw.length);
