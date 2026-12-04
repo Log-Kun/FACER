@@ -768,7 +768,7 @@
     <aside class="face-panel" id="facePanel" aria-label="3D 面部分析">
         <div class="face-panel-head">
             <h2>3D 面部分析 · 3DDFA-V3</h2>
-            <button class="face-set" id="faceTTBtn" type="button" title="服务端高精度渲染，可拖动旋转">高精转台</button>
+            
                     <button class="face-set" id="faceServerBtn" type="button">设置</button>
             <button class="face-close" id="faceClose" type="button">收起</button>
         </div>
@@ -834,6 +834,8 @@
             var fit = null;
             var params = null;
         var alphaB64 = null;
+        var lastAlphaArr = null;
+        var ttTimer = null;
         // 深度补偿系数：?depth=1.25 会把 z 拉伸 25%（默认 1.0 不改变几何）
         var depthScale = (function () {
             var m = location.search.match(/[?&]depth=([\d.]+)/);
@@ -908,7 +910,7 @@
             faceFetch('/api/turntable', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ image: lastImage, res: 400, yaw_frames: 9, pitch_frames: 5 })
+                body: JSON.stringify({ image: lastImage, res: 800, subdiv: 1, yaw_frames: 9, pitch_frames: 5, params: (params && params.length === 257) ? params : undefined })
             })
                 .then(function (resp) { return resp.json(); })
                 .then(function (r) {
@@ -1125,6 +1127,10 @@
                 dirty = true;
                 clearTimeout(timer);
                 timer = setTimeout(applyParams, 70);
+                clearTimeout(ttTimer);
+                ttTimer = setTimeout(function () {
+                    if (lastImage && !ttBusy) renderTurntable();
+                }, 2500);
             }
 
             function applyParams() {
@@ -1176,7 +1182,9 @@
                     buildMesh(pos.slice(0), idx, col);
                     writeVertices(pos);
                     buildSliders(params, res.groups);
-                    setStatus('重建完成 · ' + res.ms + ' ms' + (res.tex_ms ? '（纹理 +' + res.tex_ms + ' ms）' : '') + ' · ' + res.vert_count + ' 顶点');
+                    if (res.params) lastAlphaArr = res.params;
+                    setStatus('重建完成 · ' + res.ms + ' ms · ' + res.vert_count + ' 顶点，正在生成高精转台…');
+                    renderTurntable();
                 }).catch(function (e) {
                     setStatus('重建失败：' + e.message + '（3D 服务是否启动？）', true);
                 });

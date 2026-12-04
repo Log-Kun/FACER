@@ -490,6 +490,7 @@ def _api_turntable():
     yaw_range = float(body.get("yaw_range") or 60.0)
     pitch_range = float(body.get("pitch_range") or 30.0)
     subdiv = int(body.get("subdiv") or 1)
+    params = body.get("params")
     if not data:
         return jsonify({"ok": False, "error": "缺少 image"}), 400
     try:
@@ -500,7 +501,10 @@ def _api_turntable():
             model = STATE["model"]
             with torch.no_grad():
                 model.input_img = im224
-                alpha = model.net_recon(im224)[0].detach().cpu().numpy()
+                if params:
+                    alpha = np.asarray(params, dtype=np.float32).reshape(-1)[:257]
+                else:
+                    alpha = model.net_recon(im224)[0].detach().cpu().numpy()
             verts = alpha_to_verts(alpha, model).astype(np.float32)
             tri = STATE["tri"].astype(np.int64)
             ori_t = torch.from_numpy(np.asarray(ori, dtype=np.float32)).to(
@@ -512,10 +516,12 @@ def _api_turntable():
             with torch.no_grad():
                 v2d = model.to_image(vt.clone())[0].cpu().numpy()
             if subdiv >= 1:
-                sv, sf, extra = subdivide_mesh(verts, tri.astype(np.int32), [v2d])
-                sv2d = extra[0]
-                colors = sample_colors_v2d(torch.from_numpy(sv2d), ori_t, trans)
-                verts, tri = sv, sf.astype(np.int64)
+                cv, ct, c2d = verts, tri.astype(np.int32), v2d
+                for _ in range(int(subdiv)):
+                    cv, ct, extra = subdivide_mesh(cv, ct, [c2d])
+                    c2d = extra[0]
+                colors = sample_colors_v2d(torch.from_numpy(c2d), ori_t, trans)
+                verts, tri = cv, ct.astype(np.int64)
             else:
                 colors = sample_colors_v2d(torch.from_numpy(v2d), ori_t, trans)
             colors = np.asarray(colors, np.float32) / 255.0
