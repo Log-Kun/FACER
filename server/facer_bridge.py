@@ -216,6 +216,42 @@ def alpha_to_verts(alpha257, model):
     return v3d[0].detach().cpu().numpy().astype(np.float32)
 
 
+def detect_primary(im):
+    """检测所有人脸，选包围盒面积最大的那个，返回 (trans_params, 224 张量)。
+
+    face_box/__init__.py 的 retinaface.detector 只取 results_all[0]，
+    多人合影里可能选到边缘的小脸，导致重建出"另一个人"。
+    """
+    import cv2
+    import numpy as np
+    import torch
+    from util.preprocess import align_img
+
+    bound = STATE["detector"]
+    inst = getattr(bound, "__self__", None)
+    if inst is None or not hasattr(inst, "landmark_model"):
+        return bound(im)  # 不是 retinaface 绑定方法，退回原逻辑
+
+    img = cv2.cvtColor(np.asarray(im), cv2.COLOR_RGB2BGR)
+    H = img.shape[0]
+    _, results_all = inst.landmark_model.infer(img)
+    if not results_all:
+        raise ValueError("没有检测到人脸")
+
+    idx = (74, 83, 54, 84, 90)
+
+    def area(res):
+        pts = np.array([[res[i][0], res[i][1]] for i in idx], dtype=np.float32)
+        return float(np.ptp(pts[:, 0]) * np.ptp(pts[:, 1]))
+
+    results = max(results_all, key=area)
+    landmarks = np.array([[results[i][0], results[i][1]] for i in idx], dtype=np.float32)
+    landmarks[:, -1] = H - 1 - landmarks[:, -1]
+    trans_params, im224, _lm, _ = align_img(im, landmarks, inst.lm3d_std)
+    im224 = torch.tensor(np.array(im224) / 255., dtype=torch.float32).permute(2, 0, 1).unsqueeze(0)
+    return trans_params, im224
+
+
 def uv_texture(model, alpha_np, im224, ori_pil, trans, res=1024, quality=88):
     """把原图投影到 UV 空间，返回 (jpeg_base64, uv_uint16_bytes)。
 
@@ -346,7 +382,7 @@ def reconstruct():
     try:
         with LOCK:
             t0 = __import__("time").time()
-            _trans, im_tensor = detector(im)
+            _trans, im_tensor = detect_primary(im)
             im_tensor = im_tensor.to(STATE["device"])
             with torch.no_grad():
                 model.input_img = im_tensor
@@ -357,6 +393,8 @@ def reconstruct():
             colors = alpha_to_colors(alpha, model, im_tensor, ori_t, _trans)
             ms = (__import__("time").time() - t0) * 1000
     except Exception as exc:
+        import traceback
+        traceback.print_exc()
         return jsonify({"ok": False, "error": f"重建失败: {exc}"}), 500
 
     params = [float(alpha[i]) for i in PARAM_IDX]
