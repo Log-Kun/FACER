@@ -87,9 +87,15 @@ if (-not $Rebuild -and $old -and (Get-Code $old) -eq '200') {
     Get-Process cpolar -ErrorAction SilentlyContinue | Stop-Process -Force
     Start-Sleep -Milliseconds 900
     Remove-Item $LogPath -ErrorAction SilentlyContinue
-    $line = 'start "" /b "{0}" http {1} -log stdout -log-level info > "{2}" 2>&1' -f $Cpolar, $Port, $LogPath
-    & cmd.exe /c $line | Out-Null
-    for ($i = 0; $i -lt $WaitSeconds; $i++) {
+    # 注意：不要用 `cmd /c start /b ... > log` + PowerShell 管道——
+    # 子进程会继承管道的写端，cmd 退出后 PowerShell 仍在等句柄关闭，表现为「卡住」。
+    # 让 cpolar 自己写日志文件（-log <file>），并用 Start-Process 脱离当前进程树。
+    Start-Process -FilePath $Cpolar `
+                  -ArgumentList @('http', "$Port", '-log', $LogPath, '-log-level', 'info') `
+                  -WindowStyle Hidden | Out-Null
+    $deadline = (Get-Date).AddSeconds($WaitSeconds)
+    Write-Host ("[隧道] 等待 cpolar 分配地址（最多 {0} 秒）..." -f $WaitSeconds)
+    while ((Get-Date) -lt $deadline) {
         Start-Sleep -Seconds 1
         if (Test-Path $LogPath) {
             $m = Select-String -Path $LogPath -Pattern 'Tunnel established at (https://[^\s"]+)' -AllMatches -ErrorAction SilentlyContinue |
