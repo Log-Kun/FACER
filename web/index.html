@@ -907,6 +907,51 @@
             }, { passive: false });
         }
 
+        var skinState = { wrinkle: 0, smooth: 0, even: 0, whiten: 0 };
+        var SKIN_DEFS = [
+            { key: 'wrinkle', label: '去皱' },
+            { key: 'smooth', label: '磨皮' },
+            { key: 'even', label: '肤色均匀' },
+            { key: 'whiten', label: '提亮美白' }
+        ];
+
+        function buildSkinPanel() {
+            var head = document.createElement('div');
+            head.className = 'face-group-title';
+            head.textContent = '皮肤（图像）';
+            head.style.cursor = 'pointer';
+            head.title = '点击展开 / 收起';
+            var body = document.createElement('div');
+            head.addEventListener('click', function () {
+                body.style.display = body.style.display === 'none' ? 'block' : 'none';
+            });
+            paramsEl.appendChild(head);
+            paramsEl.appendChild(body);
+            SKIN_DEFS.forEach(function (d) {
+                var row = document.createElement('div');
+                row.className = 'face-row';
+                var lb = document.createElement('label');
+                lb.textContent = d.label;
+                var inp = document.createElement('input');
+                inp.type = 'range';
+                inp.min = 0;
+                inp.max = 1;
+                inp.step = 0.05;
+                inp.value = skinState[d.key];
+                var out = document.createElement('output');
+                out.textContent = Number(skinState[d.key]).toFixed(2);
+                inp.addEventListener('input', function () {
+                    skinState[d.key] = parseFloat(inp.value);
+                    out.textContent = Number(inp.value).toFixed(2);
+                    scheduleApply();
+                });
+                row.appendChild(lb);
+                row.appendChild(inp);
+                row.appendChild(out);
+                body.appendChild(row);
+            });
+        }
+
         function renderTurntable() {
             if (!lastImage) { setStatus('请先选择图片', true); return; }
             setStatus('转台渲染中…（约 13 秒）', false);
@@ -915,7 +960,7 @@
             faceFetch('/api/turntable', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ image: lastImage, res: 800, subdiv: 1, yaw_frames: 9, pitch_frames: 5, params: (params && params.length === 257) ? params : undefined })
+                body: JSON.stringify({ image: lastImage, res: 800, subdiv: 1, yaw_frames: 9, pitch_frames: 5, params: (params && params.length === 257) ? params : undefined, skin: skinState })
             })
                 .then(function (resp) { return resp.json(); })
                 .then(function (r) {
@@ -946,6 +991,7 @@
 
             function buildSliders(list, groups) {
                 paramsEl.innerHTML = '';
+                buildSkinPanel();
                 groups.forEach(function (group) {
                     var head = document.createElement('div');
                     head.className = 'face-group-title';
@@ -1015,6 +1061,8 @@
                 img.alt = '用户原图';
                 origEl.appendChild(img);
                 params = null;
+                paramsEl.innerHTML = '';
+                buildSkinPanel();
                 renderTurntable();
             }
 
