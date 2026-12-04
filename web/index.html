@@ -305,6 +305,12 @@
 
         .face-group-title span { color: #aaa; font-size: 11px; font-weight: 400; }
 
+        .face-sub-title {
+            font-size: 11px;
+            color: #8b7fb0;
+            margin: 6px 0 2px;
+            padding-left: 2px;
+        }
         .face-row { display: flex; align-items: center; gap: 6px; margin: 3px 0; }
         .face-row label { flex: 0 0 58px; color: #666; font-size: 11px; }
         .face-row input[type=range] { flex: 1 1 auto; height: 14px; accent-color: #8b5cf6; }
@@ -907,12 +913,19 @@
             }, { passive: false });
         }
 
-        var skinState = { wrinkle: 0, smooth: 0, even: 0, whiten: 0 };
+        var skinState = { wrinkle: 0, smooth: 0, even: 0, whiten: 0,
+            wrinkle_forehead: 0, wrinkle_glabella: 0, wrinkle_crow: 0,
+            wrinkle_nasolabial: 0, wrinkle_marionette: 0 };
         var SKIN_DEFS = [
-            { key: 'wrinkle', label: '去皱' },
             { key: 'smooth', label: '磨皮' },
             { key: 'even', label: '肤色均匀' },
-            { key: 'whiten', label: '提亮美白' }
+            { key: 'whiten', label: '提亮美白' },
+            { key: 'wrinkle', label: '去皱（全脸）', group: '去皱' },
+            { key: 'wrinkle_forehead', label: '抬头纹', group: '去皱' },
+            { key: 'wrinkle_glabella', label: '川字纹', group: '去皱' },
+            { key: 'wrinkle_crow', label: '鱼尾纹', group: '去皱' },
+            { key: 'wrinkle_nasolabial', label: '法令纹', group: '去皱' },
+            { key: 'wrinkle_marionette', label: '嘴角纹', group: '去皱' }
         ];
 
         function buildSkinPanel() {
@@ -927,7 +940,15 @@
             });
             paramsEl.appendChild(head);
             paramsEl.appendChild(body);
+            var lastGroup = null;
             SKIN_DEFS.forEach(function (d) {
+                if (d.group && d.group !== lastGroup) {
+                    var sub = document.createElement('div');
+                    sub.className = 'face-sub-title';
+                    sub.textContent = d.group;
+                    body.appendChild(sub);
+                    lastGroup = d.group;
+                }
                 var row = document.createElement('div');
                 row.className = 'face-row';
                 var lb = document.createElement('label');

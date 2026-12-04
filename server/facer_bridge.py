@@ -218,8 +218,30 @@ def alpha_to_verts(alpha257, model):
     return v3d[0].detach().cpu().numpy().astype(np.float32)
 
 
-def apply_skin(bgr, skin):
-    """按固定顺序应用皮肤参数，全部 0..1。bgr 为 uint8 BGR。"""
+def _region_masks(h, w, trans):
+    """按 224 空间归一化坐标生成各皱纹区的柔边 mask。"""
+    w0, h0, s_tr, tx, ty = (float(trans[i]) for i in range(5))
+    left = w0 * s_tr / 2 - 112 + (tx - w0 / 2) * s_tr
+    up = h0 * s_tr / 2 - 112 + (h0 / 2 - ty) * s_tr
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    nx = (xx * s_tr - left) / 224.0
+    ny = (yy * s_tr - up) / 224.0 - 0.13
+
+    def ell(cx, cy, rx, ry):
+        v = 1.0 - (((nx - cx) / rx) ** 2 + ((ny - cy) / ry) ** 2)
+        return np.clip(v, 0.0, 1.0).astype(np.float32)
+
+    return {
+        "forehead": ell(0.50, 0.20, 0.33, 0.15),
+        "glabella": ell(0.50, 0.36, 0.11, 0.08),
+        "crow": np.maximum(ell(0.25, 0.41, 0.11, 0.08), ell(0.75, 0.41, 0.11, 0.08)),
+        "nasolabial": np.maximum(ell(0.33, 0.63, 0.09, 0.14), ell(0.67, 0.63, 0.09, 0.14)),
+        "marionette": np.maximum(ell(0.37, 0.79, 0.09, 0.08), ell(0.63, 0.79, 0.09, 0.08)),
+    }
+
+
+def apply_skin(bgr, skin, trans=None):
+    """按固定顺序应用皮肤参数（含分区去皱）。"""
     out = bgr
     try:
         wrinkle = float(skin.get("wrinkle") or 0.0)
@@ -231,22 +253,37 @@ def apply_skin(bgr, skin):
     if max(wrinkle, smooth, even, whiten) <= 0.0:
         return out
 
-    # 1) 去皱：只衰减 1.2-5px 尺度的纹理带（皱纹），保住毛孔(<1.2px)与五官硬边
-    if wrinkle > 0.0:
-        w = max(0.0, min(1.0, wrinkle))
+    # 1) 去皱：按区域权重衰减 1-10px 的纹理带
+    regions = {}
+    try:
+        regions = {
+            "forehead": float(skin.get("wrinkle_forehead") or 0.0),
+            "glabella": float(skin.get("wrinkle_glabella") or 0.0),
+            "crow": float(skin.get("wrinkle_crow") or 0.0),
+            "nasolabial": float(skin.get("wrinkle_nasolabial") or 0.0),
+            "marionette": float(skin.get("wrinkle_marionette") or 0.0),
+        }
+    except Exception:
+        regions = {}
+    if wrinkle > 0.0 or any(v > 0.0 for v in regions.values()):
         f = out.astype(np.float32)
-        g_fine = cv2.GaussianBlur(f, (0, 0), 1.2)   # 低于此尺度 = 毛孔/毛
-        g_wide = cv2.GaussianBlur(f, (0, 0), 5.0)   # 高于此尺度 = 明暗结构
-        fine = f - g_fine
-        coarse = g_wide
-        wrinkle_band = (g_fine - coarse)            # 1.2-5px：皱纹主要落在这里
+        h_img, w_img = f.shape[:2]
+        wmap = np.full((h_img, w_img), max(0.0, min(1.0, wrinkle)), dtype=np.float32)
+        if trans is not None and any(v > 0.0 for v in regions.values()):
+            masks = _region_masks(h_img, w_img, trans)
+            for key, val in regions.items():
+                if val > 0.0 and key in masks:
+                    wmap = np.maximum(wmap, masks[key] * min(1.0, val))
+        wmap = np.clip(wmap * 1.8, 0.0, 1.6)
+        g_fine = cv2.GaussianBlur(f, (0, 0), 1.0)
+        g_wide = cv2.GaussianBlur(f, (0, 0), 10.0)
+        band = g_fine - g_wide
         gray = cv2.cvtColor(out, cv2.COLOR_BGR2GRAY).astype(np.float32)
         gx = cv2.Sobel(gray, cv2.CV_32F, 1, 0, ksize=3)
         gy = cv2.Sobel(gray, cv2.CV_32F, 0, 1, ksize=3)
-        mag = cv2.magnitude(gx, gy)
-        edge = np.clip(mag / 140.0, 0.0, 1.0)       # 强边（唇线/眼睑/鼻翼）
-        keep = 1.0 - edge                            # 强边处不抑制
-        out = np.clip(f - wrinkle_band * w * keep[..., None], 0, 255).astype(np.uint8)
+        edge = np.clip(cv2.magnitude(gx, gy) / 300.0, 0.0, 1.0)
+        keep = 1.0 - edge
+        out = np.clip(f - band * (wmap * keep)[..., None], 0, 255).astype(np.uint8)
 
     # 2) 磨皮：整体柔化（比去皱更广、更柔）
     if smooth > 0.0:
@@ -495,9 +532,11 @@ def _api_turntable():
         return jsonify({"ok": False, "error": "缺少 image"}), 400
     try:
         ori = decode_data_url(data)
+        with LOCK:
+            trans, im224 = detect_primary(ori)
         if skin:
             _bgr = cv2.cvtColor(np.asarray(ori), cv2.COLOR_RGB2BGR)
-            ori = Image.fromarray(cv2.cvtColor(apply_skin(_bgr, skin), cv2.COLOR_BGR2RGB))
+            ori = Image.fromarray(cv2.cvtColor(apply_skin(_bgr, skin, trans), cv2.COLOR_BGR2RGB))
         with LOCK:
             trans, im224 = detect_primary(ori)
             im224 = im224.to(STATE["device"])
