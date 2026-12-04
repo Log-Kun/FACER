@@ -60,6 +60,7 @@ if TMP_DIR:
 else:
     print("[bridge] 警告：找不到可写的临时目录", flush=True)
 
+import cv2
 import numpy as np
 import torch
 from PIL import Image
@@ -215,6 +216,51 @@ def alpha_to_verts(alpha257, model):
     shape_t = model.transform(shape, rot, d["trans"])
     v3d = model.to_camera(shape_t.clone())
     return v3d[0].detach().cpu().numpy().astype(np.float32)
+
+
+def apply_skin(bgr, skin):
+    """按固定顺序应用皮肤参数，全部 0..1。bgr 为 uint8 BGR。"""
+    out = bgr
+    try:
+        wrinkle = float(skin.get("wrinkle") or 0.0)
+        smooth = float(skin.get("smooth") or 0.0)
+        even = float(skin.get("even") or 0.0)
+        whiten = float(skin.get("whiten") or 0.0)
+    except Exception:
+        return out
+    if max(wrinkle, smooth, even, whiten) <= 0.0:
+        return out
+
+    # 1) 去皱：抑制高频（皱纹是线状高频），保边滤波做基底
+    if wrinkle > 0.0:
+        w = max(0.0, min(1.0, wrinkle))
+        base = cv2.bilateralFilter(out, 15, 55, 15)
+        detail = out.astype(np.float32) - base.astype(np.float32)
+        out = np.clip(base.astype(np.float32) + detail * (1.0 - w), 0, 255).astype(np.uint8)
+
+    # 2) 磨皮：整体柔化（比去皱更广、更柔）
+    if smooth > 0.0:
+        s = max(0.0, min(1.0, smooth))
+        blur = cv2.bilateralFilter(out, 11, int(35 + 70 * s), 11)
+        out = cv2.addWeighted(out, 1.0 - s, blur, s, 0)
+
+    # 3) 肤色均匀：只平滑色度通道，保留亮度结构
+    if even > 0.0:
+        e = max(0.0, min(1.0, even))
+        ycc = cv2.cvtColor(out, cv2.COLOR_BGR2YCrCb)
+        for ch in (1, 2):
+            sm = cv2.GaussianBlur(ycc[:, :, ch], (0, 0), 9)
+            ycc[:, :, ch] = cv2.addWeighted(ycc[:, :, ch], 1.0 - e, sm, e, 0)
+        out = cv2.cvtColor(ycc, cv2.COLOR_YCrCb2BGR)
+
+    # 4) 提亮美白：LAB 提亮 + 轻微降饱和
+    if whiten > 0.0:
+        w2 = max(0.0, min(1.0, whiten))
+        lab = cv2.cvtColor(out, cv2.COLOR_BGR2LAB).astype(np.float32)
+        lab[:, :, 0] = np.clip(lab[:, :, 0] + 22.0 * w2, 0, 255)
+        out = cv2.cvtColor(lab.astype(np.uint8), cv2.COLOR_LAB2BGR)
+
+    return out
 
 
 def detect_primary(im):
@@ -433,11 +479,15 @@ def _api_turntable():
     yaw_range = float(body.get("yaw_range") or 60.0)
     pitch_range = float(body.get("pitch_range") or 30.0)
     subdiv = int(body.get("subdiv") or 1)
+    skin = body.get("skin") or {}
     params = body.get("params")
     if not data:
         return jsonify({"ok": False, "error": "缺少 image"}), 400
     try:
         ori = decode_data_url(data)
+        if skin:
+            _bgr = cv2.cvtColor(np.asarray(ori), cv2.COLOR_RGB2BGR)
+            ori = Image.fromarray(cv2.cvtColor(apply_skin(_bgr, skin), cv2.COLOR_BGR2RGB))
         with LOCK:
             trans, im224 = detect_primary(ori)
             im224 = im224.to(STATE["device"])
