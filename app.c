@@ -268,6 +268,8 @@ static int method_is(struct mg_http_message *hm, const char *m) {
 }
 
 /* 3D 服务地址（face_server.txt 下发）：空 = 本机 127.0.0.1:5003 */
+static void load_face_server_cfg(void); // 前置声明：/api/faceserver 里要按需重读
+
 static char g_face_server[256] = "";
 static char g_face_token[128] = "";
 
@@ -285,7 +287,11 @@ static void fn_http(struct mg_connection *c, int ev, void *ev_data) {
             serve_file(c, "web/lib/OrbitControls.js", "application/javascript");
         } else if (uri_is(hm, "/api/faceserver")) { // 3D 服务地址
             char body[640];
+            // 每次请求都重新读 face_server.json：改完地址刷新页面即可生效，不用重启客户端
             // 一律用 face_server.json 配的地址：本机也走公网，方便模拟远程客户端
+            g_face_server[0] = '\0';
+            g_face_token[0] = '\0';
+            load_face_server_cfg();
             snprintf(body, sizeof body, "{\"server\":\"%s\",\"token\":\"%s\"}", g_face_server, g_face_token);
             mg_http_reply(c, 200, "Content-Type: application/json\r\nCache-Control: no-store\r\n", "%s", body);
         } else if (uri_is(hm, "/demo.jpg")) { // 演示用示例图（3D 面板自检）
