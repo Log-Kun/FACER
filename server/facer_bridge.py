@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """FACER × 3DDFA-V3 本地桥接服务（127.0.0.1:5003）
 
-- POST /api/reconstruct  {image: dataURL}      → 62 维参数 + 顶点 + 三角面
+- POST   {image: dataURL}      → 62 维参数 + 顶点 + 三角面
 - POST /api/reparam      {params: [62]}        → 新的顶点（二进制 float32）
 - GET  /api/health                             → 就绪状态
 
@@ -386,62 +386,6 @@ def health():
         "token_required": bool(CONF["token"]),
         "api": 1,
     })
-
-
-@app.post("/api/reconstruct")
-def reconstruct():
-    if not STATE["ready"]:
-        return jsonify({"ok": False, "error": STATE["error"] or "模型尚未加载完成"}), 503
-    body = request.get_json(silent=True) or {}
-    data_url = body.get("image")
-    if not data_url:
-        return jsonify({"ok": False, "error": "缺少 image 字段"}), 400
-
-    try:
-        im = decode_data_url(data_url)
-    except Exception as exc:
-        return jsonify({"ok": False, "error": f"图片解析失败: {exc}"}), 400
-
-    model, detector = STATE["model"], STATE["detector"]
-    try:
-        with LOCK:
-            t0 = __import__("time").time()
-            _trans, im_tensor = detect_primary(im)
-            im_tensor = im_tensor.to(STATE["device"])
-            with torch.no_grad():
-                model.input_img = im_tensor
-                alpha = model.net_recon(im_tensor)[0].detach().cpu().numpy()
-            verts = alpha_to_verts(alpha, model)
-            ori_np = np.asarray(im).astype(np.float32) / 255.0
-            ori_t = torch.from_numpy(ori_np).to(STATE["device"])
-            colors = alpha_to_colors(alpha, model, im_tensor, ori_t, _trans)
-            ms = (__import__("time").time() - t0) * 1000
-    except Exception as exc:
-        import traceback
-        traceback.print_exc()
-        return jsonify({"ok": False, "error": f"重建失败: {exc}"}), 500
-
-    params = [float(alpha[i]) for i in PARAM_IDX]
-    STATE["alpha_base"] = alpha
-    STATE["params_base"] = params
-
-
-    return jsonify({
-        "ok": True,
-        "ms": round(ms, 1),
-        "params": params,
-        "groups": GROUPS,
-        "positions": base64.b64encode(verts.tobytes()).decode(),
-        "colors": base64.b64encode(colors.tobytes()).decode(),
-        "alpha": base64.b64encode(np.asarray(alpha, dtype=np.float32).tobytes()).decode(),
-        "indices": base64.b64encode(STATE["tri"].astype(np.uint16).tobytes()).decode(),
-        "vert_count": int(verts.shape[0]),
-        "tri_count": int(STATE["tri"].shape[0]),
-    })
-
-
-TURNTABLE_CACHE = {}
-TURNTABLE_LOCK = threading.Lock()
 
 
 def _render_frame(verts, tri, colors, res, yaw, pitch, cz):

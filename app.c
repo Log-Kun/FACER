@@ -281,10 +281,6 @@ static void fn_http(struct mg_connection *c, int ev, void *ev_data) {
             serve_file(c, "web/index.html", "text/html; charset=utf-8");
         } else if (uri_is(hm, "/lib/marked.min.js")) { // Markdown 渲染库
             serve_file(c, "web/lib/marked.min.js", "application/javascript");
-        } else if (uri_is(hm, "/lib/three.min.js")) { // 3D 渲染库
-            serve_file(c, "web/lib/three.min.js", "application/javascript");
-        } else if (uri_is(hm, "/lib/OrbitControls.js")) { // 3D 轨道控制
-            serve_file(c, "web/lib/OrbitControls.js", "application/javascript");
         } else if (uri_is(hm, "/api/faceserver")) { // 3D 服务地址
             char body[640];
             // 每次请求都重新读 face_server.json：改完地址刷新页面即可生效，不用重启客户端
