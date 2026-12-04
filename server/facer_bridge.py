@@ -444,19 +444,25 @@ TURNTABLE_CACHE = {}
 TURNTABLE_LOCK = threading.Lock()
 
 
-def _render_frame(verts, tri, colors, res, deg, cz):
+def _render_frame(verts, tri, colors, res, yaw, pitch, cz):
     from util.cpu_renderer import MeshRenderer_cpu
+
     FOV = 2 * np.arctan(112.0 / 1015) * 180 / np.pi
     renderer = MeshRenderer_cpu(
         rasterize_fov=FOV, znear=5.0, zfar=15.0, rasterize_size=res
     )
-    a = np.deg2rad(float(deg))
+    a = np.deg2rad(float(yaw))
     ca, sa = np.cos(a), np.sin(a)
     x = verts[:, 0]
-    dz = verts[:, 2] - cz
-    v2 = np.stack(
-        [x * ca - dz * sa, verts[:, 1], (x * sa + dz * ca) + cz], axis=1
-    ).astype(np.float32)
+    y = verts[:, 1]
+    dz0 = verts[:, 2] - cz
+    x1 = x * ca - dz0 * sa
+    z1 = x * sa + dz0 * ca
+    b = np.deg2rad(float(pitch))
+    cb, sb = np.cos(b), np.sin(b)
+    y2 = y * cb - z1 * sb
+    z2 = y * sb + z1 * cb
+    v2 = np.stack([x1, y2, z2 + cz], axis=1).astype(np.float32)
     with torch.no_grad():
         _m, _d, img, _ = renderer(
             torch.from_numpy(v2).unsqueeze(0),
@@ -468,18 +474,21 @@ def _render_frame(verts, tri, colors, res, deg, cz):
     alpha = np.clip(m * 1.0, 0, 1)
     rgba = np.dstack([arr, (alpha * 255).astype(np.uint8)])
     buf = io.BytesIO()
-    Image.fromarray(rgba, mode="RGBA").save(buf, format="PNG", optimize=True)
+    Image.fromarray(rgba, mode="RGBA").save(buf, format="WEBP", quality=82, method=4)
     return base64.b64encode(buf.getvalue()).decode()
 
 
-@app.route("/api/turntable", methods=["POST"])
+@app.post("/api/turntable")
 def _api_turntable():
-    """一次渲染 -90..90 度的 N 帧，返回 base64 JPEG/PNG 列表。"""
+    """渲染 yaw x pitch 网格，返回 WebP base64 列表（行优先：pitch 外层）。"""
     t0 = time.time()
     body = request.get_json(force=True, silent=True) or {}
     data = body.get("image") or ""
-    res = int(body.get("res") or 512)
-    frames = int(body.get("frames") or 13)
+    res = int(body.get("res") or 400)
+    yaw_n = int(body.get("yaw_frames") or 9)
+    pitch_n = int(body.get("pitch_frames") or 5)
+    yaw_range = float(body.get("yaw_range") or 60.0)
+    pitch_range = float(body.get("pitch_range") or 30.0)
     subdiv = int(body.get("subdiv") or 1)
     if not data:
         return jsonify({"ok": False, "error": "缺少 image"}), 400
@@ -518,17 +527,21 @@ def _api_turntable():
             colors = colors.astype(np.float32)
             cz = float(verts[:, 2].mean())
 
-        angles = np.linspace(-90.0, 90.0, frames)
+        yaws = np.linspace(-yaw_range, yaw_range, yaw_n)
+        pitches = np.linspace(-pitch_range, pitch_range, pitch_n)
         out = []
-        for deg in angles:
-            out.append(_render_frame(verts, tri, colors, res, deg, cz))
+        for p in pitches:
+            for yw in yaws:
+                out.append(_render_frame(verts, tri, colors, res, yw, p, cz))
         return jsonify(
             {
                 "ok": True,
                 "ms": int((time.time() - t0) * 1000),
                 "res": res,
-                "frames": len(out),
-                "angles": [round(float(a), 2) for a in angles],
+                "yaw_frames": int(yaw_n),
+                "pitch_frames": int(pitch_n),
+                "yaws": [round(float(a), 1) for a in yaws],
+                "pitches": [round(float(a), 1) for a in pitches],
                 "images": out,
                 "verts": int(verts.shape[0]),
             }
@@ -537,197 +550,26 @@ def _api_turntable():
         traceback.print_exc()
         return jsonify({"ok": False, "error": str(exc)}), 500
 
-@app.post("/api/render")
-def render():
-    """服务端高清渲染：解码图片 → 检测 → 重建 → 顶点色光栅化 → PNG。
-
-    参数：image(dataURL)、res(默认 1024)、yaw(度，默认 0)
-    """
-    import time as _time
-    from io import BytesIO
-
-    from PIL import Image as _Image
-    from util.cpu_renderer import MeshRenderer_cpu
-
-    if not STATE["ready"]:
-        return jsonify({"ok": False, "error": STATE["error"] or "模型尚未加载完成"}), 503
-    body = request.get_json(silent=True) or {}
-    data_url = body.get("image")
-    if not data_url:
-        return jsonify({"ok": False, "error": "缺少 image 字段"}), 400
-    try:
-        im = decode_data_url(data_url)
-    except Exception as exc:
-        return jsonify({"ok": False, "error": f"图片解析失败: {exc}"}), 400
-
-    res = int(body.get("res", 1024))
-    res = max(256, min(res, 1536))
-    yaw = float(body.get("yaw", 0.0))
-    model = STATE["model"]
-    t0 = _time.time()
-
-    subdiv = int(body.get("subdiv", 1))
-    with LOCK:
-        _trans, im_tensor = detect_primary(im)
-        im_tensor = im_tensor.to(STATE["device"])
-        with torch.no_grad():
-            model.input_img = im_tensor
-            alpha = model.net_recon(im_tensor)[0].detach().cpu().numpy()
-        verts = alpha_to_verts(alpha, model)
-        tri = STATE["tri"].astype(np.int32)
-        ori_np = np.asarray(im).astype(np.float32) / 255.0
-        ori_t = torch.from_numpy(ori_np).to(STATE["device"])
-
-        if subdiv > 0:
-            # 细分后每个新顶点都重新投回原图取色，等效于把顶点色分辨率提高 4 倍
-            vt0 = torch.from_numpy(np.array(verts, dtype=np.float32, copy=True)).unsqueeze(0).to(STATE["device"])
-            with torch.no_grad():
-                v2d0 = model.to_image(vt0.clone())[0].cpu().numpy()
-            verts, tri, extra = subdivide_mesh(verts, tri, [v2d0])
-            sv2d = extra[0]
-            colors = sample_colors_v2d(sv2d, ori_t, _trans)
-        else:
-            colors = alpha_to_colors(alpha, model, im_tensor, ori_t, _trans)
-
-    if yaw:
-        th = np.deg2rad(yaw)
-        c, s_ = np.cos(th), np.sin(th)
-        rot = np.array([[c, 0, s_], [0, 1, 0], [-s_, 0, c]], dtype=np.float32)
-        verts = verts @ rot.T
-
-    FOV = 2 * np.arctan(112.0 / 1015) * 180 / np.pi
-    renderer = MeshRenderer_cpu(rasterize_fov=FOV, znear=5.0, zfar=15.0, rasterize_size=res)
-    cc_np = np.asarray(colors, np.float32).copy() / 255.0
-    try:
-        import trimesh
-        nrm = trimesh.Trimesh(vertices=verts, faces=tri, process=False).vertex_normals
-        nz = np.clip(-nrm[:, 2], 0.0, 1.0)          # 朝向相机的程度
-        ao = 0.80 + 0.20 * nz
-        cc_np = cc_np * ao[:, None]
-    except Exception as exc:
-        app.logger.warning("ao skipped: %s", exc)
-    vv = torch.from_numpy(np.array(verts, dtype=np.float32, copy=True)).unsqueeze(0)
-    ff = torch.from_numpy(tri.astype(np.int64))
-    cc = torch.from_numpy(cc_np).unsqueeze(0)
-    with torch.no_grad():
-        _m, _d, img, _ = renderer(vv, ff, cc)
-
-    arr = (img[0].clamp(0, 1).permute(1, 2, 0).cpu().numpy() * 255).astype(np.uint8)
-    alpha_mask = np.asarray(_m.detach().cpu() if hasattr(_m, "detach") else _m).squeeze()
-    alpha_mask = alpha_mask.reshape(arr.shape[0], arr.shape[1])
-    alpha_mask = np.clip(alpha_mask, 0, 1)
-    try:
-        import cv2
-        alpha_mask = cv2.GaussianBlur(alpha_mask, (3, 3), 0.8)
-    except Exception:
-        pass
-    rgba = np.dstack([arr, (alpha_mask * 255).astype(np.uint8)])
-    ms = (_time.time() - t0) * 1000
-    buf = BytesIO()
-    _Image.fromarray(rgba, "RGBA").save(buf, format="PNG", optimize=True)
-    return jsonify({
-        "ok": True,
-        "ms": round(ms, 1),
-        "res": res,
-        "image": base64.b64encode(buf.getvalue()).decode("ascii"),
-    })
-
-
-@app.post("/api/reparam")
-def reparam():
-    if not STATE["ready"]:
-        return jsonify({"ok": False, "error": "模型尚未加载完成"}), 503
-    body = request.get_json(silent=True) or {}
-    params = body.get("params")
-    if not isinstance(params, list) or len(params) != 62:
-        return jsonify({"ok": False, "error": "params 必须是 62 个数字"}), 400
-
-    base = None
-    raw_alpha = body.get("alpha")
-    if isinstance(raw_alpha, str) and raw_alpha:
-        try:
-            arr = np.frombuffer(base64.b64decode(raw_alpha), dtype=np.float32)
-            if arr.size == 257:
-                base = arr.copy()
-        except Exception:
-            base = None
-    if base is None:
-        base = STATE["alpha_base"]
-    if base is None:
-        return jsonify({"ok": False, "error": "请先上传图片重建"}), 409
-    alpha = np.asarray(base, dtype=np.float32).copy()
-    for slot, idx in enumerate(PARAM_IDX):
-        alpha[idx] = float(params[slot])
-
-    model = STATE["model"]
-    try:
-        with LOCK:
-            t0 = __import__("time").time()
-            verts = alpha_to_verts(alpha, model)
-            ms = (__import__("time").time() - t0) * 1000
-    except Exception as exc:
-        return jsonify({"ok": False, "error": f"重参数化失败: {exc}"}), 500
-
-    return Response(
-        verts.tobytes(),
-        status=200,
-        mimetype="application/octet-stream",
-        headers={"X-Compute-Ms": str(round(ms, 1))},
-    )
-
-
-def _lan_ips():
-    """列出本机可用于局域网访问的 IPv4 地址。"""
-    import socket
-    ips = set()
-    try:
-        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
-            ip = info[4][0]
-            if not ip.startswith("127."):
-                ips.add(ip)
-    except Exception:
-        pass
-    try:
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        s.connect(("223.5.5.5", 80))
-        ips.add(s.getsockname()[0])
-        s.close()
-    except Exception:
-        pass
-    return sorted(ips)
-
 
 def main():
     import argparse
-    ap = argparse.ArgumentParser(description="3DDFA-V3 重建服务（FACER 3D 面板后端）")
-    ap.add_argument("--host", default=CONF["host"], help="监听地址，默认 0.0.0.0（局域网可访问）")
-    ap.add_argument("--port", type=int, default=CONF["port"], help="监听端口，默认 5003")
-    ap.add_argument("--token", default=CONF["token"], help="共享口令；设置后客户端需带 X-Face-Token")
-    ap.add_argument("--device", default=CONF["device"], choices=["auto", "cuda", "cpu"])
-    a = ap.parse_args()
-    CONF.update(host=a.host, port=a.port, token=a.token, device=a.device)
 
-    print("[bridge] 启动中 ...", flush=True)
-    try:
-        init_model()
-    except Exception as exc:
-        STATE["error"] = str(exc)
-        print(f"[bridge] 模型加载失败: {exc}", flush=True)
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--host", default="0.0.0.0")
+    ap.add_argument("--port", type=int, default=5003)
+    ap.add_argument("--token", default="")
+    ap.add_argument("--device", default="cuda")
+    args = ap.parse_args()
 
-    print(f"[bridge] 监听 {CONF['host']}:{CONF['port']}", flush=True)
-    if CONF["host"] in ("0.0.0.0", "::"):
-        for ip in _lan_ips():
-            print(f"[bridge]   局域网 http://{ip}:{CONF['port']}", flush=True)
-        print(f"[bridge]   本机   http://127.0.0.1:{CONF['port']}", flush=True)
-        print("[bridge] 客户端配置：在 FACER.exe 同目录 face_server.txt 写 `<IP>:<端口>`", flush=True)
-    if CONF["token"]:
-        print("[bridge] 已启用口令校验（X-Face-Token）", flush=True)
-    else:
-        print("[bridge] 未设口令，同网段任何人都能调用；对外演示建议加 --token", flush=True)
+    global TOKEN
+    TOKEN = (args.token or "").strip()
 
-    # 不启用 reloader / 多进程，避免重复加载模型
-    app.run(host=CONF["host"], port=CONF["port"], debug=False, threaded=True, use_reloader=False)
-
+    print("[bridge] 设备 " + str(args.device), flush=True)
+    init_model()
+    print("[bridge] 模型就绪", flush=True)
+    print("[bridge] 本机 http://127.0.0.1:%d" % args.port, flush=True)
+    print("[bridge] 口令 " + ("已启用" if TOKEN else "未设置"), flush=True)
+    app.run(host=args.host, port=args.port, threaded=True, use_reloader=False)
 
 if __name__ == "__main__":
     main()

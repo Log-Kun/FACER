@@ -863,14 +863,15 @@
                 return buf;
             }
 
-            var ttFrames = [], ttIdx = 0, ttDrag = null;
+            var ttFrames = [], ttYawN = 9, ttPitchN = 5, ttYaw = 4, ttPitch = 2, ttDrag = null;
 
-        function showTT(i) {
+        function showTT(yawIdx, pitchIdx) {
             if (!ttFrames.length) return;
-            ttIdx = Math.max(0, Math.min(ttFrames.length - 1, i));
+            ttYaw = Math.max(0, Math.min(ttYawN - 1, yawIdx));
+            ttPitch = Math.max(0, Math.min(ttPitchN - 1, pitchIdx));
             var img = document.getElementById('faceHd');
             if (!img) return;
-            img.src = ttFrames[ttIdx];
+            img.src = ttFrames[ttPitch * ttYawN + ttYaw];
             img.style.display = 'block';
             if (viewEl) viewEl.classList.add('has-hd');
         }
@@ -879,42 +880,46 @@
             var el = document.getElementById('faceView');
             if (!el || el.dataset.ttBound) return;
             el.dataset.ttBound = '1';
-            el.style.cursor = 'ew-resize';
+            el.style.cursor = 'move';
             el.addEventListener('mousedown', function (e) {
                 if (!ttFrames.length) return;
-                ttDrag = { x: e.clientX, idx: ttIdx };
+                ttDrag = { x: e.clientX, y: e.clientY, yaw: ttYaw, pitch: ttPitch };
                 e.preventDefault();
             });
             window.addEventListener('mousemove', function (e) {
                 if (!ttDrag) return;
-                var d = Math.round((e.clientX - ttDrag.x) / 26);
-                showTT(ttDrag.idx + d);
+                var dy = Math.round((e.clientX - ttDrag.x) / 26);
+                var dp = Math.round((ttDrag.y - e.clientY) / 26);
+                showTT(ttDrag.yaw + dy, ttDrag.pitch + dp);
             });
             window.addEventListener('mouseup', function () { ttDrag = null; });
             el.addEventListener('wheel', function (e) {
                 if (!ttFrames.length) return;
-                showTT(ttIdx + (e.deltaY > 0 ? 1 : -1));
+                showTT(ttYaw + (e.deltaX > 0 ? 1 : e.deltaX < 0 ? -1 : 0),
+                       ttPitch + (e.deltaY > 0 ? 1 : e.deltaY < 0 ? -1 : 0));
                 e.preventDefault();
             }, { passive: false });
         }
 
         function renderTurntable() {
             if (!lastImage) { setStatus('请先选择图片', true); return; }
-            setStatus('转台渲染中…（约 12 秒）', false);
+            setStatus('转台渲染中…（约 13 秒）', false);
             var btn = document.getElementById('faceTTBtn');
             if (btn) btn.disabled = true;
             faceFetch('/api/turntable', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ image: lastImage, res: 512, frames: 13 })
+                body: JSON.stringify({ image: lastImage, res: 400, yaw_frames: 9, pitch_frames: 5 })
             })
                 .then(function (resp) { return resp.json(); })
                 .then(function (r) {
                     if (!r.ok || !r.images || !r.images.length) throw new Error(r.error || '转台渲染失败');
-                    ttFrames = r.images.map(function (b) { return 'data:image/png;base64,' + b; });
-                    showTT(Math.floor(ttFrames.length / 2));
+                    ttFrames = r.images.map(function (b) { return 'data:image/webp;base64,' + b; });
+                    ttYawN = r.yaw_frames;
+                    ttPitchN = r.pitch_frames;
+                    showTT(Math.floor(ttYawN / 2), Math.floor(ttPitchN / 2));
                     bindTTDrag();
-                    setStatus('转台就绪 · ' + r.frames + ' 帧 · 左右拖动旋转 · ' + r.ms + ' ms', false);
+                    setStatus('转台就绪 · ' + ttYawN + '×' + ttPitchN + ' 帧 · 拖动旋转 · ' + r.ms + ' ms', false);
                 })
                 .catch(function (e) { setStatus('转台失败：' + e.message, true); })
                 .then(function () { if (btn) btn.disabled = false; });
