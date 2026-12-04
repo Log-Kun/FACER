@@ -302,18 +302,32 @@ def subdivide_mesh(v, f, attrs=None):
     return np.asarray(nv, dtype=np.float32), np.asarray(nf, dtype=np.int32), nattr
 
 
-def sample_colors_v2d(v2d, ori_img, trans):
-    """给定 224 空间 2D 坐标，逐点回采原图颜色。"""
+def sample_colors_v2d(v2d, ori_img, trans, fallback=None):
+    """Sample colors from the original image.
+
+    Vertices whose projected pixel is NOT skin-like (background, screen) fall
+    back to `fallback` (PCA albedo) so side views don't drag background color in.
+    """
     if not torch.is_tensor(v2d):
         v2d = torch.from_numpy(np.asarray(v2d, dtype=np.float32))
-    v2d = v2d.to(ori_img.device).to(ori_img.device)
+    v2d = v2d.to(ori_img.device)
     w0, h0, s_tr, tx, ty = (float(trans[i]) for i in range(5))
     left = w0 * s_tr / 2 - 112 + (tx - w0 / 2) * s_tr
     up = h0 * s_tr / 2 - 112 + (h0 / 2 - ty) * s_tr
     ox = ((v2d[:, 0] + left) / s_tr).clamp(0, ori_img.shape[1] - 1)
     oy = (((223.0 - v2d[:, 1]) + up) / s_tr).clamp(0, ori_img.shape[0] - 1)
     col = bilinear_interpolate(ori_img, ox, oy)
-    return (col.clamp(0.0, 1.0) * 255.0).to(torch.uint8).cpu().numpy()
+    out = (col.clamp(0.0, 1.0) * 255.0).cpu().numpy()
+    if fallback is not None:
+        r, g, b = out[:, 0], out[:, 1], out[:, 2]
+        cb = 128.0 - 0.168736 * r - 0.331264 * g + 0.5 * b
+        cr = 128.0 + 0.5 * r - 0.418688 * g - 0.081312 * b
+        skin = (cb > 70) & (cb < 132) & (cr > 128) & (cr < 180)
+        fb = np.asarray(fallback, dtype=np.float32).reshape(-1, 3)
+        if fb.shape[0] != out.shape[0]:
+            fb = np.repeat(fb.mean(0, keepdims=True), out.shape[0], axis=0)
+        out = np.where(skin[:, None], out, fb[:, :3])
+    return np.clip(out, 0, 255).astype(np.uint8)
 
 
 def colors_from_camera(v3d_np, model, ori_img, trans):
@@ -449,6 +463,7 @@ def _api_turntable():
                 else:
                     alpha = model.net_recon(im224)[0].detach().cpu().numpy()
             verts = alpha_to_verts(alpha, model).astype(np.float32)
+            pca_base = alpha_to_colors(alpha, model)
             tri = STATE["tri"].astype(np.int64)
             ori_t = torch.from_numpy(np.asarray(ori, dtype=np.float32)).to(
                 STATE["device"]
@@ -459,14 +474,16 @@ def _api_turntable():
             with torch.no_grad():
                 v2d = model.to_image(vt.clone())[0].cpu().numpy()
             if subdiv >= 1:
-                cv, ct, c2d = verts, tri.astype(np.int32), v2d
+                cv, ct = verts, tri.astype(np.int32)
                 for _ in range(int(subdiv)):
-                    cv, ct, extra = subdivide_mesh(cv, ct, [c2d])
-                    c2d = extra[0]
-                colors = sample_colors_v2d(torch.from_numpy(c2d), ori_t, trans)
+                    cv, ct, _ = subdivide_mesh(cv, ct)
+                cv_t = torch.from_numpy(np.array(cv, dtype=np.float32, copy=True)).unsqueeze(0)
+                with torch.no_grad():
+                    c2d = model.to_image(cv_t.to(STATE["device"]).clone())[0].cpu().numpy()
+                colors = sample_colors_v2d(torch.from_numpy(c2d), ori_t, trans, fallback=pca_base.reshape(-1, 3).mean(0))
                 verts, tri = cv, ct.astype(np.int64)
             else:
-                colors = sample_colors_v2d(torch.from_numpy(v2d), ori_t, trans)
+                colors = sample_colors_v2d(torch.from_numpy(v2d), ori_t, trans, fallback=pca_base.reshape(-1, 3).mean(0))
             colors = np.asarray(colors, np.float32) / 255.0
             lum = colors.mean(-1)
             sat = colors.max(-1) - colors.min(-1)
