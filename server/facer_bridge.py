@@ -231,12 +231,22 @@ def apply_skin(bgr, skin):
     if max(wrinkle, smooth, even, whiten) <= 0.0:
         return out
 
-    # 1) 去皱：抑制高频（皱纹是线状高频），保边滤波做基底
+    # 1) 去皱：只衰减 1.2-5px 尺度的纹理带（皱纹），保住毛孔(<1.2px)与五官硬边
     if wrinkle > 0.0:
         w = max(0.0, min(1.0, wrinkle))
-        base = cv2.bilateralFilter(out, 15, 55, 15)
-        detail = out.astype(np.float32) - base.astype(np.float32)
-        out = np.clip(base.astype(np.float32) + detail * (1.0 - w), 0, 255).astype(np.uint8)
+        f = out.astype(np.float32)
+        g_fine = cv2.GaussianBlur(f, (0, 0), 1.2)   # 低于此尺度 = 毛孔/毛
+        g_wide = cv2.GaussianBlur(f, (0, 0), 5.0)   # 高于此尺度 = 明暗结构
+        fine = f - g_fine
+        coarse = g_wide
+        wrinkle_band = (g_fine - coarse)            # 1.2-5px：皱纹主要落在这里
+        gray = cv2.cvtColor(out, cv2.COLOR_BGR2GRAY).astype(np.float32)
+        gx = cv2.Sobel(gray, cv2.CV_32F, 1, 0, ksize=3)
+        gy = cv2.Sobel(gray, cv2.CV_32F, 0, 1, ksize=3)
+        mag = cv2.magnitude(gx, gy)
+        edge = np.clip(mag / 140.0, 0.0, 1.0)       # 强边（唇线/眼睑/鼻翼）
+        keep = 1.0 - edge                            # 强边处不抑制
+        out = np.clip(f - wrinkle_band * w * keep[..., None], 0, 255).astype(np.uint8)
 
     # 2) 磨皮：整体柔化（比去皱更广、更柔）
     if smooth > 0.0:
