@@ -917,6 +917,10 @@
                     if (!r.ok || !r.images || !r.images.length) throw new Error(r.error || '转台渲染失败');
                     ttFrames = r.images.map(function (b) { return 'data:image/webp;base64,' + b; });
                     ttYawN = r.yaw_frames;
+                if (r.params && !params) {
+                    params = r.params.slice();
+                    buildSliders(params, r.groups);
+                }
                     ttPitchN = r.pitch_frames;
                     showTT(Math.floor(ttYawN / 2), Math.floor(ttPitchN / 2));
                     bindTTDrag();
@@ -1161,77 +1165,10 @@
                 origEl.innerHTML = '';
                 var img = new Image();
                 img.src = dataUrl;
-                img.alt = '待分析原图';
+                img.alt = '用户原图';
                 origEl.appendChild(img);
-                setStatus('重建中…（首次约 15 秒，之后 0.2 秒内）');
-
-                faceFetch('/api/reconstruct', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ image: dataUrl })
-                }).then(function (r) {
-                    return r.json();
-                }).then(function (res) {
-                    if (!res.ok) throw new Error(res.error || '重建失败');
-                    params = res.params.slice();
-                    var pos = new Float32Array(b64ToBytes(res.positions));
-                    var idx = new Uint16Array(b64ToBytes(res.indices));
-                    var col = res.colors ? new Uint8Array(b64ToBytes(res.colors)) : null;
-                    alphaB64 = res.alpha || null;
-                    fit = computeFit(pos);
-                    buildMesh(pos.slice(0), idx, col);
-                    writeVertices(pos);
-                    buildSliders(params, res.groups);
-                    if (res.params) lastAlphaArr = res.params;
-                    setStatus('重建完成 · ' + res.ms + ' ms · ' + res.vert_count + ' 顶点，正在生成高精转台…');
-                    renderTurntable();
-                }).catch(function (e) {
-                    setStatus('重建失败：' + e.message + '（3D 服务是否启动？）', true);
-                });
-            }
-
-            var imageInput = document.getElementById('freeTalkImageInput');
-            if (imageInput) {
-                imageInput.addEventListener('change', function (ev) {
-                    var file = ev.target.files && ev.target.files[0];
-                    if (!file) return;
-                    var reader = new FileReader();
-                    reader.onload = function () {
-                        if (toggleBtn) toggleBtn.disabled = false;
-                        reconstruct(String(reader.result));
-                    };
-                    reader.readAsDataURL(file);
-                }, true);
-            }
-
-            if (toggleBtn) {
-                toggleBtn.addEventListener('click', function () {
-                    if (document.body.classList.contains('face-open')) {
-                        closePanel();
-                    } else {
-                        openPanel();
-                        if (!lastImage && typeof freeTalkImageDataUrl === 'string' && freeTalkImageDataUrl) {
-                            reconstruct(freeTalkImageDataUrl);
-                        }
-                    }
-                });
-            }
-            if (closeBtn) closeBtn.addEventListener('click', closePanel);
-            var serverBtn = document.getElementById('faceServerBtn');
-            if (serverBtn) serverBtn.addEventListener('click', askFaceServer);
-
-            var ttBtn = document.getElementById('faceTTBtn');
-            if (ttBtn) ttBtn.addEventListener('click', renderTurntable);
-            if (/[?&]tt=1/.test(location.search)) { setTimeout(function () { if (lastImage) renderTurntable(); }, 1500); }
-            var hdBtn = document.getElementById('faceHdBtn');  // 已移除，保留变量避免报错
-            if (hdBtn) {
-                // 重新选图 / 拖参数时把高清图收起来，回到实时 3D
-                if (imageInput) {
-                    imageInput.addEventListener('change', function () {
-                        var img = document.getElementById('faceHd');
-                        if (img) { img.style.display = 'none'; img.removeAttribute('src'); }
-                    }, true);
-                }
+                params = null;
+                renderTurntable();
             }
 
             function checkHealth() {

@@ -550,6 +550,8 @@ def _api_turntable():
                 "pitches": [round(float(a), 1) for a in pitches],
                 "images": out,
                 "verts": int(verts.shape[0]),
+                "params": [float(x) for x in np.asarray(alpha).reshape(-1)],
+                "groups": GROUPS,
             }
         )
     except Exception as exc:
