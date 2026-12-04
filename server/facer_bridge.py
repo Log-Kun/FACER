@@ -305,7 +305,7 @@ def apply_skin(bgr, skin, ldm=None):
         sigma = float(np.clip(w_img / 400.0, 3.0, 7.5))     # 核随图宽自适应
         low = cv2.GaussianBlur(f, (0, 0), sigma)
         diff = low - f
-        t = np.clip(diff / 7.0, 0.0, 1.0)                       # 浅纹也能补满，深纹饱和
+        t = np.clip(diff / 4.0, 0.0, 1.0)                       # 浅纹也能补满，深纹饱和
         guard = np.clip(1.0 - (diff - 48.0) / 70.0, 0.0, 1.0)   # 镜框/眼线等极强边不碰
         out = np.clip(f + diff * t * guard * wmap[..., None], 0, 255).astype(np.uint8)
 
@@ -557,6 +557,7 @@ def _api_turntable():
         return jsonify({"ok": False, "error": "缺少 image"}), 400
     try:
         ori = decode_data_url(data)
+        print("[tt] skin=", skin, flush=True)
         with LOCK:
             trans, im224, ldm = detect_primary(ori)
         if skin:
