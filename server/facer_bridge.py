@@ -252,6 +252,83 @@ def detect_primary(im):
     return trans_params, im224
 
 
+def subdivide_mesh(v, f, attrs=None):
+    """一次中点细分；attrs 里每个 (N,k) 数组会同步做中点插值。
+
+    返回 (nv, nf, nattrs)。
+    """
+    vs = np.asarray(v, dtype=np.float32)
+    nv = [vs[i] for i in range(vs.shape[0])]
+    nattr = [np.asarray(a, dtype=np.float32).copy() for a in (attrs or [])]
+    for a in nattr:
+        if a.ndim == 1:
+            raise ValueError("attrs 需为 2D")
+    cache = {}
+
+    def mid(i, j):
+        key = (i, j) if i < j else (j, i)
+        idx = cache.get(key)
+        if idx is None:
+            idx = len(nv)
+            nv.append((vs[i] + vs[j]) * 0.5)
+            for arr in nattr:
+                arr = np.vstack([arr, (arr[i] + arr[j]) * 0.5])
+            cache[key] = idx
+        return idx
+
+    # nattr 需要在 mid 内增长，改用可变列表
+    sized = len(nv)
+
+    def mid2(i, j):
+        key = (i, j) if i < j else (j, i)
+        idx = cache.get(key)
+        if idx is None:
+            idx = len(nv)
+            nv.append((vs[i] + vs[j]) * 0.5)
+            for k in range(len(nattr)):
+                nattr[k] = np.vstack([nattr[k], (nattr[k][i] + nattr[k][j]) * 0.5])
+            cache[key] = idx
+        return idx
+
+    nf = []
+    for t in np.asarray(f):
+        a, b, c = int(t[0]), int(t[1]), int(t[2])
+        ab, bc, ca = mid2(a, b), mid2(b, c), mid2(c, a)
+        nf.append([a, ab, ca])
+        nf.append([ab, b, bc])
+        nf.append([ca, bc, c])
+        nf.append([ab, bc, ca])
+    return np.asarray(nv, dtype=np.float32), np.asarray(nf, dtype=np.int32), nattr
+
+
+def sample_colors_v2d(v2d, ori_img, trans):
+    """给定 224 空间 2D 坐标，逐点回采原图颜色。"""
+    if not torch.is_tensor(v2d):
+        v2d = torch.from_numpy(np.asarray(v2d, dtype=np.float32)).to(ori_img.device)
+    w0, h0, s_tr, tx, ty = (float(trans[i]) for i in range(5))
+    left = w0 * s_tr / 2 - 112 + (tx - w0 / 2) * s_tr
+    up = h0 * s_tr / 2 - 112 + (h0 / 2 - ty) * s_tr
+    ox = ((v2d[:, 0] + left) / s_tr).clamp(0, ori_img.shape[1] - 1)
+    oy = (((223.0 - v2d[:, 1]) + up) / s_tr).clamp(0, ori_img.shape[0] - 1)
+    col = bilinear_interpolate(ori_img, ox, oy)
+    return (col.clamp(0.0, 1.0) * 255.0).to(torch.uint8).cpu().numpy()
+
+
+def colors_from_camera(v3d_np, model, ori_img, trans):
+    """相机空间顶点 → 投影回原图逐点采样颜色。"""
+    vt = torch.from_numpy(np.array(v3d_np, dtype=np.float32, copy=True)).unsqueeze(0)
+    vt = vt.to(model.device)
+    with torch.no_grad():
+        v2d = model.to_image(vt.clone())
+        w0, h0, s_tr, tx, ty = (float(trans[i]) for i in range(5))
+        left = w0 * s_tr / 2 - 112 + (tx - w0 / 2) * s_tr
+        up = h0 * s_tr / 2 - 112 + (h0 / 2 - ty) * s_tr
+        ox = ((v2d[0, :, 0] + left) / s_tr).clamp(0, ori_img.shape[1] - 1)
+        oy = ((v2d[0, :, 1] + up) / s_tr).clamp(0, ori_img.shape[0] - 1)
+        col = bilinear_interpolate(ori_img, ox, oy)
+    return (col.clamp(0.0, 1.0) * 255.0).to(torch.uint8).cpu().numpy()
+
+
 def alpha_to_colors(alpha257, model, input_img=None, ori_img=None, trans=None):
     """257 维 → (35709, 3) 顶点色。
 
@@ -389,6 +466,7 @@ def render():
     model = STATE["model"]
     t0 = _time.time()
 
+    subdiv = int(body.get("subdiv", 1))
     with LOCK:
         _trans, im_tensor = detect_primary(im)
         im_tensor = im_tensor.to(STATE["device"])
@@ -396,9 +474,20 @@ def render():
             model.input_img = im_tensor
             alpha = model.net_recon(im_tensor)[0].detach().cpu().numpy()
         verts = alpha_to_verts(alpha, model)
+        tri = STATE["tri"].astype(np.int32)
         ori_np = np.asarray(im).astype(np.float32) / 255.0
         ori_t = torch.from_numpy(ori_np).to(STATE["device"])
-        colors = alpha_to_colors(alpha, model, im_tensor, ori_t, _trans)
+
+        if subdiv > 0:
+            # 细分后每个新顶点都重新投回原图取色，等效于把顶点色分辨率提高 4 倍
+            vt0 = torch.from_numpy(np.array(verts, dtype=np.float32, copy=True)).unsqueeze(0).to(STATE["device"])
+            with torch.no_grad():
+                v2d0 = model.to_image(vt0.clone())[0].cpu().numpy()
+            verts, tri, extra = subdivide_mesh(verts, tri, [v2d0])
+            sv2d = extra[0]
+            colors = sample_colors_v2d(sv2d, ori_t, _trans)
+        else:
+            colors = alpha_to_colors(alpha, model, im_tensor, ori_t, _trans)
 
     if yaw:
         th = np.deg2rad(yaw)
@@ -408,9 +497,18 @@ def render():
 
     FOV = 2 * np.arctan(112.0 / 1015) * 180 / np.pi
     renderer = MeshRenderer_cpu(rasterize_fov=FOV, znear=5.0, zfar=15.0, rasterize_size=res)
+    cc_np = np.asarray(colors, np.float32).copy() / 255.0
+    try:
+        import trimesh
+        nrm = trimesh.Trimesh(vertices=verts, faces=tri, process=False).vertex_normals
+        nz = np.clip(-nrm[:, 2], 0.0, 1.0)          # 朝向相机的程度
+        ao = 0.80 + 0.20 * nz
+        cc_np = cc_np * ao[:, None]
+    except Exception as exc:
+        app.logger.warning("ao skipped: %s", exc)
     vv = torch.from_numpy(np.array(verts, dtype=np.float32, copy=True)).unsqueeze(0)
-    ff = torch.from_numpy(STATE["tri"].astype(np.int64).copy())
-    cc = torch.from_numpy(np.asarray(colors, np.float32).copy()).unsqueeze(0) / 255.0
+    ff = torch.from_numpy(tri.astype(np.int64))
+    cc = torch.from_numpy(cc_np).unsqueeze(0)
     with torch.no_grad():
         _m, _d, img, _ = renderer(vv, ff, cc)
 
