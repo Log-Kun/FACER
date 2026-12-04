@@ -331,6 +331,43 @@ def apply_skin(bgr, skin, ldm=None):
         lab[:, :, 0] = np.clip(lab[:, :, 0] + 22.0 * w2, 0, 255)
         out = cv2.cvtColor(lab.astype(np.uint8), cv2.COLOR_LAB2BGR)
 
+    # 5) 纹理合成去皱（覆盖 1 的填沟结果：沟内换成上下方向最近的健康皮肤像素）
+    if wrinkle > 0.0 or any(v > 0.0 for v in regions.values()):
+        wmap2 = np.full((out.shape[0], out.shape[1]), max(0.0, min(1.0, wrinkle)), np.float32)
+        masks2 = _region_masks(out.shape[0], out.shape[1], ldm) if ldm is not None else {}
+        for k2, v2 in regions.items():
+            if k2 in masks2 and v2 > 0.0:
+                wmap2 = np.maximum(wmap2, masks2[k2] * float(v2))
+        wmap2 = np.clip(wmap2, 0.0, 1.0)
+        sg = float(np.clip(out.shape[1] / 400.0, 3.0, 7.5))
+        g2 = cv2.cvtColor(out, cv2.COLOR_BGR2GRAY).astype(np.float32)
+        low2 = cv2.GaussianBlur(g2, (0, 0), sg)
+        gro = cv2.dilate(((low2 - g2) > 5.0).astype(np.uint8),
+                         np.ones((3, 3), np.uint8)) > 0
+        hsv2 = cv2.cvtColor(out, cv2.COLOR_BGR2HSV)
+        sk2 = cv2.dilate(((((hsv2[..., 0] < 25) | (hsv2[..., 0] > 160))
+                           & (hsv2[..., 1] > 25) & (hsv2[..., 2] > 60)).astype(np.uint8)),
+                         np.ones((9, 9), np.uint8)) > 0
+        todo2 = gro & sk2 & (wmap2 > 0.2)
+        if todo2.any():
+            f2 = out.astype(np.float32)
+            done2 = np.zeros_like(todo2)
+            for st in range(2, 27, 2):
+                for si in (1, -1):
+                    of = si * st
+                    src2 = np.roll(f2, of, axis=0)
+                    ok2 = np.roll(~todo2, of, axis=0)
+                    tk = todo2 & ~done2 & ok2
+                    if tk.any():
+                        a2 = wmap2[tk][..., None]
+                        f2[tk] = f2[tk] * (1 - a2) + src2[tk] * a2
+                        done2 |= tk
+            rest2 = todo2 & ~done2
+            if rest2.any():
+                lowc2 = cv2.GaussianBlur(f2, (0, 0), sg)
+                f2[rest2] += (lowc2 - f2)[rest2] * 0.8
+            out = np.clip(f2, 0, 255).astype(np.uint8)
+
     return out
 
 
