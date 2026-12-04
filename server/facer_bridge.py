@@ -274,16 +274,13 @@ def apply_skin(bgr, skin, trans=None):
             for key, val in regions.items():
                 if val > 0.0 and key in masks:
                     wmap = np.maximum(wmap, masks[key] * min(1.0, val))
-        wmap = np.clip(wmap * 1.8, 0.0, 1.6)
-        g_fine = cv2.GaussianBlur(f, (0, 0), 1.0)
-        g_wide = cv2.GaussianBlur(f, (0, 0), 10.0)
-        band = g_fine - g_wide
-        gray = cv2.cvtColor(out, cv2.COLOR_BGR2GRAY).astype(np.float32)
-        gx = cv2.Sobel(gray, cv2.CV_32F, 1, 0, ksize=3)
-        gy = cv2.Sobel(gray, cv2.CV_32F, 0, 1, ksize=3)
-        edge = np.clip(cv2.magnitude(gx, gy) / 300.0, 0.0, 1.0)
-        keep = 1.0 - edge
-        out = np.clip(f - band * (wmap * keep)[..., None], 0, 255).astype(np.uint8)
+        wmap = np.clip(wmap, 0.0, 1.0)
+        # 「填沟」：low 用大核跨过皱纹但保留肤色走向，diff>0 即为局部凹陷
+        low = cv2.GaussianBlur(f, (0, 0), 4.0)
+        diff = low - f
+        t = np.clip(diff / 11.0, 0.0, 1.0)                      # 浅纹按比例，深纹饱和
+        guard = np.clip(1.0 - (diff - 26.0) / 55.0, 0.0, 1.0)   # 镜框/眼线等极强边不碰
+        out = np.clip(f + diff * t * guard * wmap[..., None], 0, 255).astype(np.uint8)
 
     # 2) 磨皮：整体柔化（比去皱更广、更柔）
     if smooth > 0.0:
