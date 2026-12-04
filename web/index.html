@@ -375,7 +375,20 @@
                 !freeTalkImageDataUrl || !!freeTalkUploadedImageUrl;
             removeButton.disabled = freeTalkBusy || freeTalkImageReading || freeTalkImageUploading;
             freeTalkImageInput.disabled = freeTalkBusy || freeTalkImageReading || freeTalkImageUploading;
+            const faceBtn = document.getElementById('faceToggleButton');
+            if (faceBtn) faceBtn.disabled = freeTalkBusy || freeTalkImageReading || !freeTalkImageDataUrl;
         }
+
+        (function bindFaceToggle() {
+            const btn = document.getElementById('faceToggleButton');
+            if (!btn) return;
+            btn.addEventListener('click', function () {
+                if (!freeTalkImageDataUrl) return;
+                if (typeof window.faceAnalyze === 'function') {
+                    window.faceAnalyze(freeTalkImageDataUrl);
+                }
+            });
+        })();
 
         function clearFreeTalkImage() {
             freeTalkImageDataUrl = null;
@@ -780,8 +793,6 @@
         </div>
     </aside>
 
-    <script src="/lib/three.min.js"></script>
-    <script src="/lib/OrbitControls.js"></script>
     <script>
         (function () {
             'use strict';
@@ -789,6 +800,7 @@
             var FACE_TOKEN = '';
             var FACE_DEFAULT = 'http://127.0.0.1:5003';
 
+            // ---------- 服务端地址与鉴权 ----------
             function normalizeFaceUrl(u) {
                 u = String(u || '').trim();
                 if (!u) return '';
@@ -823,6 +835,7 @@
                 setFaceServer(v, t, true);
                 checkHealth();
             }
+            // ---------- 全局状态 ----------
             var statusEl = document.getElementById('faceStatus');
             var origEl = document.getElementById('faceOriginal');
             var viewEl = document.getElementById('faceView');
@@ -830,20 +843,12 @@
             var toggleBtn = document.getElementById('faceToggleButton');
             var closeBtn = document.getElementById('faceClose');
 
-            var three = null, mesh = null, geom = null;
-            var fit = null;
             var params = null;
-        var alphaB64 = null;
-        var lastAlphaArr = null;
         var ttTimer = null;
-        // 深度补偿系数：?depth=1.25 会把 z 拉伸 25%（默认 1.0 不改变几何）
-        var depthScale = (function () {
-            var m = location.search.match(/[?&]depth=([\d.]+)/);
-            var v = m ? parseFloat(m[1]) : 1;   // 默认按真实几何；需要夸张时可 ?depth=1.3
-            return (v >= 0.5 && v <= 2.5) ? v : 1;
-        })();
-            var timer = null, inflight = false, dirty = false, lastImage = null;
+            var lastImage = null;
+            var ttBusy = false;
 
+            // ---------- 面板开关 ----------
             function setStatus(text, isErr) {
                 statusEl.textContent = text || '';
                 statusEl.classList.toggle('err', !!isErr);
@@ -851,7 +856,6 @@
 
             function openPanel() {
                 document.body.classList.add('face-open');
-                requestAnimationFrame(resize);
             }
 
             function closePanel() {
@@ -866,6 +870,7 @@
 
             var ttFrames = [], ttYawN = 9, ttPitchN = 5, ttYaw = 4, ttPitch = 2, ttDrag = null;
 
+            // ---------- 转台：取帧 / 拖动 ----------
         function showTT(yawIdx, pitchIdx) {
             if (!ttFrames.length) return;
             ttYaw = Math.max(0, Math.min(ttYawN - 1, yawIdx));
@@ -927,145 +932,10 @@
                     setStatus('转台就绪 · ' + ttYawN + '×' + ttPitchN + ' 帧 · 拖动旋转 · ' + r.ms + ' ms', false);
                 })
                 .catch(function (e) { setStatus('转台失败：' + e.message, true); })
-                .then(function () { if (btn) btn.disabled = false; });
+                .then(function () { ttBusy = false; });
         }
 
-        function ensureThree() {
-                if (three) return three;
-                if (!window.THREE) { setStatus('three.js 未加载', true); return null; }
-                var w = viewEl.clientWidth || 420, h = viewEl.clientHeight || 260;
-                var renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-                renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-                renderer.setSize(w, h, false);
-                if ('outputEncoding' in renderer && THREE.sRGBEncoding) {
-                    renderer.outputEncoding = THREE.sRGBEncoding;
-                }
-                viewEl.appendChild(renderer.domElement);
-
-                var scene = new THREE.Scene();
-                var camera = new THREE.PerspectiveCamera(42, w / h, 0.1, 100);
-                camera.position.set(1.22, 0.28, 4.32);
-
-                scene.add(new THREE.HemisphereLight(0xffffff, 0x6a5a88, 0.30));
-                var key = new THREE.DirectionalLight(0xffffff, 1.18);
-                key.position.set(2.3, 2.7, 2.7);
-                scene.add(key);
-                var fill = new THREE.DirectionalLight(0xc9d4ff, 0.26);
-                fill.position.set(-2.6, -0.8, 1.2);
-                scene.add(fill);
-                var rim = new THREE.DirectionalLight(0xffd9c2, 0.50);
-                rim.position.set(-1.8, 1.5, -2.6);
-                scene.add(rim);
-
-                var controls = new THREE.OrbitControls(camera, renderer.domElement);
-                controls.enableDamping = true;
-                controls.dampingFactor = 0.08;
-                controls.enablePan = false;
-                controls.minDistance = 2.6;
-                controls.maxDistance = 7.5;
-                if (!/[?&]norotate=1/.test(location.search)) {
-                    controls.autoRotate = true;
-                    controls.autoRotateSpeed = 0.9;
-                    controls.addEventListener('start', function () { controls.autoRotate = false; });
-                }
-
-                three = { renderer: renderer, scene: scene, camera: camera, controls: controls };
-                window.addEventListener('resize', resize);
-                if (window.ResizeObserver) {
-                    new ResizeObserver(function () { resize(); }).observe(viewEl);
-                }
-                (function loop() {
-                    requestAnimationFrame(loop);
-                    controls.update();
-                    renderer.render(scene, camera);
-                })();
-                return three;
-            }
-
-            function resize() {
-                if (!three) return;
-                var w = viewEl.clientWidth, h = viewEl.clientHeight;
-                if (!w || !h) return;
-                three.camera.aspect = w / h;
-                three.camera.updateProjectionMatrix();
-                three.renderer.setSize(w, h, false);
-            }
-
-            function computeFit(pos) {
-                var minX = Infinity, minY = Infinity, minZ = Infinity;
-                var maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity, i;
-                for (i = 0; i < pos.length; i += 3) {
-                    if (pos[i] < minX) minX = pos[i];
-                    if (pos[i] > maxX) maxX = pos[i];
-                    if (pos[i + 1] < minY) minY = pos[i + 1];
-                    if (pos[i + 1] > maxY) maxY = pos[i + 1];
-                    if (pos[i + 2] < minZ) minZ = pos[i + 2];
-                    if (pos[i + 2] > maxZ) maxZ = pos[i + 2];
-                }
-                var span = Math.max(maxX - minX, maxY - minY, maxZ - minZ) || 1;
-                return {
-                    cx: (minX + maxX) / 2,
-                    cy: (minY + maxY) / 2,
-                    cz: (minZ + maxZ) / 2,
-                    scale: 1.75 / span
-                };
-            }
-
-            function writeVertices(src) {
-                if (!geom || !fit) return;
-                var arr = geom.attributes.position.array, f = fit, i, n = src.length;
-                for (i = 0; i < n; i += 3) {
-                    arr[i] = (src[i] - f.cx) * f.scale;
-                    arr[i + 1] = (src[i + 1] - f.cy) * f.scale;
-                    // 3DDFA 的 z 是「到相机的距离」，转成 three.js 的相机空间（远端为负）
-                    arr[i + 2] = -(src[i + 2] - f.cz) * f.scale * depthScale;
-                }
-                geom.attributes.position.needsUpdate = true;
-                geom.computeVertexNormals();
-                geom.computeBoundingSphere();
-            }
-
-
-            function buildMesh(positions, indices, colors) {
-                var t = ensureThree();
-                if (!t) return;
-                geom = new THREE.BufferGeometry();
-                geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-                geom.setIndex(new THREE.BufferAttribute(indices, 1));
-                if (colors && colors.length === positions.length) {
-                    // u8 sRGB 顶点色 -> 线性浮点（否则整体发暗）
-                    var lin = new Float32Array(colors.length);
-                    for (var ci = 0; ci < colors.length; ci++) {
-                        lin[ci] = Math.pow(colors[ci] / 255, 2.2);
-                    }
-                    // 廉价 AO：法线越偏离视线越暗，制造眼窝/鼻翼/下颌的暗部
-                geom.computeVertexNormals();
-                var nrm = geom.attributes.normal;
-                for (var ai = 0; ai < lin.length / 3; ai++) {
-                    var nz = nrm.getZ(ai);
-                    var ao = 0.72 + 0.28 * Math.max(0, nz);
-                    lin[ai * 3] *= ao;
-                    lin[ai * 3 + 1] *= ao;
-                    lin[ai * 3 + 2] *= ao;
-                }
-                geom.setAttribute('color', new THREE.BufferAttribute(lin, 3));
-                }
-                if (mesh) {
-                    t.scene.remove(mesh);
-                    mesh.geometry.dispose();
-                    mesh.material.dispose();
-                }
-                mesh = new THREE.Mesh(geom, new THREE.MeshStandardMaterial({
-                    color: 0xffffff,
-                    vertexColors: !!(colors && colors.length),
-                    roughness: 0.72,
-                    metalness: 0.02,
-                    side: THREE.DoubleSide
-                }));
-                t.scene.add(mesh);
-                resize();
-            }
-
+            // ---------- 参数滑条 ----------
             function labelFor(group, k) {
                 if (group.key === 'id') return 'ID ' + (k + 1);
                 if (group.key === 'exp') return '表情 ' + (k + 1);
@@ -1128,36 +998,13 @@
             }
 
             function scheduleApply() {
-                dirty = true;
-                clearTimeout(timer);
-                timer = setTimeout(applyParams, 70);
+                // 滑条改动：停手 2.5 秒后重渲整组转台
                 clearTimeout(ttTimer);
                 ttTimer = setTimeout(function () {
                     if (lastImage && !ttBusy) renderTurntable();
                 }, 2500);
             }
 
-            function applyParams() {
-                if (!params) return;
-                if (inflight) return;
-                inflight = true;
-                dirty = false;
-                faceFetch('/api/reparam', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(alphaB64 ? { params: params, alpha: alphaB64 } : { params: params })
-                }).then(function (r) {
-                    if (!r.ok) throw new Error('HTTP ' + r.status);
-                    return r.arrayBuffer();
-                }).then(function (buf) {
-                    writeVertices(new Float32Array(buf));
-                }).catch(function (e) {
-                    setStatus('参数更新失败：' + e.message, true);
-                }).then(function () {
-                    inflight = false;
-                    if (dirty) scheduleApply();
-                });
-            }
 
             function reconstruct(dataUrl) {
                 lastImage = dataUrl;
@@ -1170,6 +1017,8 @@
                 params = null;
                 renderTurntable();
             }
+
+            window.faceAnalyze = reconstruct;
 
             function checkHealth() {
                 faceFetch('/api/health').then(function (r) {
