@@ -769,6 +769,7 @@
         <div class="face-panel-head">
             <h2>3D 面部分析 · 3DDFA-V3</h2>
             <button class="face-set" id="faceHdBtn" type="button" title="服务端 1024² 高清渲染">高清</button>
+          <button class="face-set" id="faceTTBtn" type="button" title="服务端转台序列，可左右拖动">转台</button>
                     <button class="face-set" id="faceServerBtn" type="button">设置</button>
             <button class="face-close" id="faceClose" type="button">收起</button>
         </div>
@@ -862,7 +863,64 @@
                 return buf;
             }
 
-            function ensureThree() {
+            var ttFrames = [], ttIdx = 0, ttDrag = null;
+
+        function showTT(i) {
+            if (!ttFrames.length) return;
+            ttIdx = Math.max(0, Math.min(ttFrames.length - 1, i));
+            var img = document.getElementById('faceHd');
+            if (!img) return;
+            img.src = ttFrames[ttIdx];
+            img.style.display = 'block';
+            if (viewEl) viewEl.classList.add('has-hd');
+        }
+
+        function bindTTDrag() {
+            var el = document.getElementById('faceView');
+            if (!el || el.dataset.ttBound) return;
+            el.dataset.ttBound = '1';
+            el.style.cursor = 'ew-resize';
+            el.addEventListener('mousedown', function (e) {
+                if (!ttFrames.length) return;
+                ttDrag = { x: e.clientX, idx: ttIdx };
+                e.preventDefault();
+            });
+            window.addEventListener('mousemove', function (e) {
+                if (!ttDrag) return;
+                var d = Math.round((e.clientX - ttDrag.x) / 26);
+                showTT(ttDrag.idx + d);
+            });
+            window.addEventListener('mouseup', function () { ttDrag = null; });
+            el.addEventListener('wheel', function (e) {
+                if (!ttFrames.length) return;
+                showTT(ttIdx + (e.deltaY > 0 ? 1 : -1));
+                e.preventDefault();
+            }, { passive: false });
+        }
+
+        function renderTurntable() {
+            if (!lastImage) { setStatus('请先选择图片', true); return; }
+            setStatus('转台渲染中…（约 12 秒）', false);
+            var btn = document.getElementById('faceTTBtn');
+            if (btn) btn.disabled = true;
+            faceFetch('/api/turntable', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ image: lastImage, res: 512, frames: 13 })
+            })
+                .then(function (resp) { return resp.json(); })
+                .then(function (r) {
+                    if (!r.ok || !r.images || !r.images.length) throw new Error(r.error || '转台渲染失败');
+                    ttFrames = r.images.map(function (b) { return 'data:image/png;base64,' + b; });
+                    showTT(Math.floor(ttFrames.length / 2));
+                    bindTTDrag();
+                    setStatus('转台就绪 · ' + r.frames + ' 帧 · 左右拖动旋转 · ' + r.ms + ' ms', false);
+                })
+                .catch(function (e) { setStatus('转台失败：' + e.message, true); })
+                .then(function () { if (btn) btn.disabled = false; });
+        }
+
+        function ensureThree() {
                 if (three) return three;
                 if (!window.THREE) { setStatus('three.js 未加载', true); return null; }
                 var w = viewEl.clientWidth || 420, h = viewEl.clientHeight || 260;
@@ -1150,6 +1208,9 @@
             var serverBtn = document.getElementById('faceServerBtn');
             if (serverBtn) serverBtn.addEventListener('click', askFaceServer);
 
+            var ttBtn = document.getElementById('faceTTBtn');
+            if (ttBtn) ttBtn.addEventListener('click', renderTurntable);
+            if (/[?&]tt=1/.test(location.search)) { setTimeout(function () { if (lastImage) renderTurntable(); }, 1500); }
             var hdBtn = document.getElementById('faceHdBtn');
             if (hdBtn) {
                 hdBtn.addEventListener('click', function () {

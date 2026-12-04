@@ -13,6 +13,8 @@ import json
 import os
 import sys
 import threading
+import traceback
+import time
 import types
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -304,7 +306,8 @@ def subdivide_mesh(v, f, attrs=None):
 def sample_colors_v2d(v2d, ori_img, trans):
     """给定 224 空间 2D 坐标，逐点回采原图颜色。"""
     if not torch.is_tensor(v2d):
-        v2d = torch.from_numpy(np.asarray(v2d, dtype=np.float32)).to(ori_img.device)
+        v2d = torch.from_numpy(np.asarray(v2d, dtype=np.float32))
+    v2d = v2d.to(ori_img.device).to(ori_img.device)
     w0, h0, s_tr, tx, ty = (float(trans[i]) for i in range(5))
     left = w0 * s_tr / 2 - 112 + (tx - w0 / 2) * s_tr
     up = h0 * s_tr / 2 - 112 + (h0 / 2 - ty) * s_tr
@@ -436,6 +439,103 @@ def reconstruct():
         "tri_count": int(STATE["tri"].shape[0]),
     })
 
+
+TURNTABLE_CACHE = {}
+TURNTABLE_LOCK = threading.Lock()
+
+
+def _render_frame(verts, tri, colors, res, deg, cz):
+    from util.cpu_renderer import MeshRenderer_cpu
+    FOV = 2 * np.arctan(112.0 / 1015) * 180 / np.pi
+    renderer = MeshRenderer_cpu(
+        rasterize_fov=FOV, znear=5.0, zfar=15.0, rasterize_size=res
+    )
+    a = np.deg2rad(float(deg))
+    ca, sa = np.cos(a), np.sin(a)
+    x = verts[:, 0]
+    dz = verts[:, 2] - cz
+    v2 = np.stack(
+        [x * ca - dz * sa, verts[:, 1], (x * sa + dz * ca) + cz], axis=1
+    ).astype(np.float32)
+    with torch.no_grad():
+        _m, _d, img, _ = renderer(
+            torch.from_numpy(v2).unsqueeze(0),
+            torch.from_numpy(tri),
+            torch.from_numpy(colors).unsqueeze(0),
+        )
+    arr = (img[0].clamp(0, 1).permute(1, 2, 0).cpu().numpy() * 255).astype(np.uint8)
+    m = _m[0, 0].cpu().numpy()
+    alpha = np.clip(m * 1.0, 0, 1)
+    rgba = np.dstack([arr, (alpha * 255).astype(np.uint8)])
+    buf = io.BytesIO()
+    Image.fromarray(rgba, mode="RGBA").save(buf, format="PNG", optimize=True)
+    return base64.b64encode(buf.getvalue()).decode()
+
+
+@app.route("/api/turntable", methods=["POST"])
+def _api_turntable():
+    """一次渲染 -90..90 度的 N 帧，返回 base64 JPEG/PNG 列表。"""
+    t0 = time.time()
+    body = request.get_json(force=True, silent=True) or {}
+    data = body.get("image") or ""
+    res = int(body.get("res") or 512)
+    frames = int(body.get("frames") or 13)
+    subdiv = int(body.get("subdiv") or 1)
+    if not data:
+        return jsonify({"ok": False, "error": "缺少 image"}), 400
+    try:
+        ori = decode_data_url(data)
+        with LOCK:
+            trans, im224 = detect_primary(ori)
+            im224 = im224.to(STATE["device"])
+            model = STATE["model"]
+            with torch.no_grad():
+                model.input_img = im224
+                alpha = model.net_recon(im224)[0].detach().cpu().numpy()
+            verts = alpha_to_verts(alpha, model).astype(np.float32)
+            tri = STATE["tri"].astype(np.int64)
+            ori_t = torch.from_numpy(np.asarray(ori, dtype=np.float32)).to(
+                STATE["device"]
+            ) / 255.0
+            vt = torch.from_numpy(np.array(verts, copy=True)).unsqueeze(0).to(
+                STATE["device"]
+            )
+            with torch.no_grad():
+                v2d = model.to_image(vt.clone())[0].cpu().numpy()
+            if subdiv >= 1:
+                sv, sf, extra = subdivide_mesh(verts, tri.astype(np.int32), [v2d])
+                sv2d = extra[0]
+                colors = sample_colors_v2d(torch.from_numpy(sv2d), ori_t, trans)
+                verts, tri = sv, sf.astype(np.int64)
+            else:
+                colors = sample_colors_v2d(torch.from_numpy(v2d), ori_t, trans)
+            colors = np.asarray(colors, np.float32) / 255.0
+            lum = colors.mean(-1)
+            sat = colors.max(-1) - colors.min(-1)
+            bad = ((lum > 0.86) | (lum < 0.05)) & (sat < 0.07)
+            if bad.any() and (~bad).any():
+                colors[bad] = np.median(colors[~bad], axis=0)
+            colors = colors.astype(np.float32)
+            cz = float(verts[:, 2].mean())
+
+        angles = np.linspace(-90.0, 90.0, frames)
+        out = []
+        for deg in angles:
+            out.append(_render_frame(verts, tri, colors, res, deg, cz))
+        return jsonify(
+            {
+                "ok": True,
+                "ms": int((time.time() - t0) * 1000),
+                "res": res,
+                "frames": len(out),
+                "angles": [round(float(a), 2) for a in angles],
+                "images": out,
+                "verts": int(verts.shape[0]),
+            }
+        )
+    except Exception as exc:
+        traceback.print_exc()
+        return jsonify({"ok": False, "error": str(exc)}), 500
 
 @app.post("/api/render")
 def render():
