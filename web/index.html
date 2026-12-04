@@ -985,7 +985,17 @@
                     for (var ci = 0; ci < colors.length; ci++) {
                         lin[ci] = Math.pow(colors[ci] / 255, 2.2);
                     }
-                    geom.setAttribute('color', new THREE.BufferAttribute(lin, 3));
+                    // 廉价 AO：法线越偏离视线越暗，制造眼窝/鼻翼/下颌的暗部
+                geom.computeVertexNormals();
+                var nrm = geom.attributes.normal;
+                for (var ai = 0; ai < lin.length / 3; ai++) {
+                    var nz = nrm.getZ(ai);
+                    var ao = 0.72 + 0.28 * Math.max(0, nz);
+                    lin[ai * 3] *= ao;
+                    lin[ai * 3 + 1] *= ao;
+                    lin[ai * 3 + 2] *= ao;
+                }
+                geom.setAttribute('color', new THREE.BufferAttribute(lin, 3));
                 }
                 if (mesh) {
                     t.scene.remove(mesh);

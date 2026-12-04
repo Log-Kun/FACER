@@ -300,9 +300,39 @@ def uv_texture(model, alpha_np, im224, ori_pil, trans, res=1024, quality=88):
     comp = tex * m + fill * (1 - m)
     arr = (comp.clamp(0, 1).permute(1, 2, 0).cpu().numpy() * 255).astype(np.uint8)
 
+    # UV 岛接缝：同一 texel 的 224 坐标在跨岛处会跳变，直接采样会拉出条纹/重影。
+    # 用坐标梯度找出这些 texel，再 inpaint 补掉。
+    try:
+        import cv2
+        xy_np = xy.detach().cpu().numpy()
+        gx = np.abs(np.diff(xy_np[0], axis=1, prepend=xy_np[0][:, :1]))
+        gy = np.abs(np.diff(xy_np[1], axis=0, prepend=xy_np[1][:1, :]))
+        bad = (((gx > 6.0) | (gy > 6.0)) & (m.cpu().numpy() > 0.5)).astype(np.uint8)
+        if bad.any():
+            bad = cv2.dilate(bad, np.ones((3, 3), np.uint8), iterations=2)
+            arr = cv2.inpaint(arr, bad, 6, cv2.INPAINT_TELEA)
+        seam_px = int(bad.sum())
+    except Exception as exc:  # 去接缝失败不应影响主流程
+        print("[tex] seam fix skipped:", exc)
+        seam_px = -1
+
     buf = BytesIO()
+    if os.environ.get("UV_DEBUG"):
+        step = max(res // 10, 1)
+        arr[::step, :] = [255, 0, 0]
+        arr[:, ::step] = [0, 0, 255]
+        k = max(res // 8, 1)
+        arr[:k, :k] = [255, 0, 0]
+        arr[:k, -k:] = [0, 255, 0]
+        arr[-k:, :k] = [0, 0, 255]
+        arr[-k:, -k:] = [255, 255, 0]
+
     Image.fromarray(arr).save(buf, format="JPEG", quality=quality, optimize=True)
     b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+    try:
+        print(f"[tex] seam_px={seam_px} res={res}")
+    except Exception:
+        pass
 
     uv_q = np.clip(np.round(uv_np[:, :2] / (res - 1) * 65535), 0, 65535).astype(np.uint16)
     return b64, uv_q.tobytes()
