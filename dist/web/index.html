@@ -1,0 +1,1340 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light">
+    <title>随便聊聊</title>
+    <script src="lib/marked.min.js"></script>
+    <style>
+        * { box-sizing: border-box; }
+
+        html, body { height: 100%; }
+
+        body {
+            display: flex;
+            flex-direction: column;
+            margin: 0;
+            color: #242424;
+            background: #f7f7f7;
+            font-family: "Microsoft YaHei", sans-serif;
+        }
+
+        .chat-header {
+            flex: none;
+            padding: 16px 24px;
+            border-bottom: 1px solid #e8e8e8;
+            background: #fff;
+        }
+
+        .chat-header h1 { margin: 0; font-size: 18px; font-weight: 600; }
+
+        .chat-messages {
+            flex: 1;
+            width: 100%;
+            max-width: 920px;
+            min-height: 0;
+            margin: 0 auto;
+            padding: 24px;
+            overflow-y: auto;
+        }
+
+        .chat-message { display: flex; margin-bottom: 18px; }
+        .chat-message-user { justify-content: flex-end; }
+        .chat-message-assistant { justify-content: flex-start; }
+
+        .chat-message-time {
+            margin: 0 0 5px 2px;
+            color: #888;
+            font-size: 12px;
+        }
+
+        .chat-bubble {
+            max-width: min(76vw, 680px);
+            padding: 11px 15px;
+            border-radius: 12px;
+            overflow-wrap: anywhere;
+            font-size: 14px;
+            line-height: 1.7;
+        }
+
+        .chat-message-user .chat-bubble {
+            border-top-right-radius: 4px;
+            background: #e9e9e9;
+            white-space: pre-wrap;
+        }
+
+        .chat-message-assistant .chat-bubble {
+            border: 1px solid #ededed;
+            border-top-left-radius: 4px;
+            background: #fff;
+        }
+
+        .chat-bubble p:first-child { margin-top: 0; }
+        .chat-bubble p:last-child { margin-bottom: 0; }
+        .chat-bubble pre { overflow-x: auto; }
+        .chat-bubble code { font-family: Consolas, monospace; }
+        .chat-bubble-image { display: block; max-width: min(60vw, 320px); max-height: 320px; margin-top: 8px; border-radius: 8px; object-fit: contain; }
+
+        .thinking-toggle {
+            margin: 0 0 8px;
+            padding: 7px 10px;
+            border: 0;
+            border-radius: 6px;
+            color: #4a9eff;
+            background: #f0f4f8;
+            font: inherit;
+            font-size: 13px;
+            cursor: pointer;
+        }
+
+        .thinking-toggle:hover { background: #e4ecf4; }
+
+        .thinking-toggle[hidden], .thinking-body[hidden] { display: none; }
+
+        .thinking-body {
+            max-height: 320px;
+            margin-bottom: 12px;
+            padding: 10px 12px;
+            overflow-y: auto;
+            border-left: 3px solid #ddd;
+            border-radius: 6px;
+            color: #888;
+            background: #fafafa;
+            font-size: 13px;
+            line-height: 1.7;
+            overflow-wrap: anywhere;
+        }
+
+        .chat-composer {
+            flex: none;
+            width: 100%;
+            padding: 14px 24px max(16px, env(safe-area-inset-bottom));
+            border-top: 1px solid #e8e8e8;
+            background: #fff;
+        }
+
+        .chat-input-row {
+            display: flex;
+            gap: 10px;
+            width: 100%;
+            max-width: 872px;
+            margin: 0 auto;
+        }
+
+        .chat-composer-tools {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            width: 100%;
+            max-width: 872px;
+            margin: 0 auto 10px;
+        }
+
+        .chat-image-button, .chat-image-upload, .chat-image-remove {
+            padding: 7px 12px;
+            border: 1px solid #dcdcdc;
+            border-radius: 7px;
+            color: #333;
+            background: #fff;
+            font: inherit;
+            font-size: 13px;
+            cursor: pointer;
+        }
+
+        .chat-image-button:disabled, .chat-image-upload:disabled, .chat-image-remove:disabled { opacity: 0.6; cursor: not-allowed; }
+
+        .chat-image-preview {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            min-width: 0;
+            color: #666;
+            font-size: 13px;
+        }
+
+        .chat-image-preview[hidden] { display: none; }
+        .chat-image-preview img { width: 36px; height: 36px; border-radius: 4px; object-fit: cover; }
+        .chat-image-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .chat-image-url { max-width: min(45vw, 430px); overflow-wrap: anywhere; color: #4a78a8; font-size: 12px; }
+
+        .chat-input {
+            flex: 1;
+            min-width: 0;
+            min-height: 46px;
+            max-height: 160px;
+            padding: 11px 13px;
+            border: 1px solid #dcdcdc;
+            border-radius: 8px;
+            outline: none;
+            resize: vertical;
+            font: inherit;
+            font-size: 14px;
+            line-height: 1.5;
+        }
+
+        .chat-input:focus { border-color: #888; }
+
+        .chat-send {
+            flex: none;
+            padding: 0 20px;
+            border: 0;
+            border-radius: 8px;
+            color: #fff;
+            background: #333;
+            font: inherit;
+            cursor: pointer;
+        }
+
+        .chat-send:hover { background: #111; }
+        .chat-send:disabled, .chat-input:disabled { opacity: 0.6; cursor: not-allowed; }
+
+        @media (max-width: 600px) {
+            .chat-header { padding: 14px 16px; }
+            .chat-messages { padding: 18px 14px; }
+            .chat-composer { padding: 12px 12px max(12px, env(safe-area-inset-bottom)); }
+            .chat-bubble { max-width: 88vw; }
+            .chat-send { padding: 0 15px; }
+        }
+        /* ---------- 3D 面部分析面板（右侧边栏） ---------- */
+        body { transition: padding-right .18s ease; }
+        body.face-open { padding-right: 452px; }
+
+        .face-panel {
+            position: fixed;
+            top: 0;
+            right: 0;
+            bottom: 0;
+            width: 452px;
+            display: none;
+            flex-direction: column;
+            gap: 10px;
+            padding: 14px;
+            background: #fff;
+            border-left: 1px solid #e6e6e6;
+            box-shadow: -6px 0 18px rgba(0, 0, 0, .05);
+            overflow: hidden;
+        }
+
+        body.face-open .face-panel { display: flex; }
+
+        .face-panel-head h2 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .face-panel-head .face-set, .face-panel-head .face-close { flex: 0 0 auto; white-space: nowrap; }
+        .face-panel-head { display: flex; align-items: center; justify-content: space-between; }
+        .face-panel-head h2 { margin: 0; font-size: 15px; font-weight: 600; }
+        .face-server {
+            margin-left: auto; margin-right: 6px; font-size: 11px; color: #8a8794;
+            max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        }
+        .face-set {
+            border: 1px solid #ddd9e6; background: #fff; color: #5b5a66;
+            font-size: 12px; padding: 4px 9px; border-radius: 8px; cursor: pointer;
+            margin-right: 6px;
+        }
+        .face-set:hover { border-color: #b6a8e8; color: #4b3d8f; }
+        .face-close {
+            border: 0;
+            border-radius: 6px;
+            padding: 4px 9px;
+            background: #f1f1f1;
+            color: #555;
+            font-size: 12px;
+            cursor: pointer;
+        }
+
+        .face-original {
+            flex: none;
+            height: 150px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+            border: 1px solid #eee;
+            border-radius: 10px;
+            background: #fafafa;
+        }
+
+        .face-original img { max-width: 100%; max-height: 100%; object-fit: contain; }
+        .face-empty { color: #bbb; font-size: 12px; }
+
+        .face-view {
+            position: relative;
+            flex: 0 0 auto;
+            height: 300px;
+            min-height: 220px;
+            overflow: hidden;
+            border: 1px solid #eee;
+            border-radius: 10px;
+            background: radial-gradient(circle at 50% 35%, #fbf9ff 0%, #f1eef8 100%);
+        }
+
+        .face-view canvas { display: block; width: 100%; height: 100%; }
+
+        .face-badge {
+            position: absolute;
+            left: 8px;
+            top: 8px;
+            padding: 2px 7px;
+            border-radius: 6px;
+            background: rgba(255, 255, 255, .86);
+            color: #7a5cd6;
+            font-size: 11px;
+            pointer-events: none;
+        }
+
+        .face-status { flex: none; min-height: 16px; color: #666; font-size: 12px; }
+        .face-status.err { color: #c0392b; }
+
+        .face-params {
+            flex: 0 1 auto;
+            max-height: 34%;
+            padding-top: 8px;
+            overflow-y: auto;
+            border-top: 1px solid #f0f0f0;
+        }
+
+        .face-group-title {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            margin: 10px 0 4px;
+            color: #7a5cd6;
+            font-size: 12px;
+            font-weight: 600;
+        }
+
+        .face-group-title span { color: #aaa; font-size: 11px; font-weight: 400; }
+
+        .face-zoom {
+            position: fixed;
+            inset: 0;
+            background: rgba(18, 12, 34, .82);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 99;
+            cursor: zoom-out;
+        }
+        .face-zoom.on { display: flex; }
+        .face-zoom img {
+            max-width: 92vw;
+            max-height: 92vh;
+            border-radius: 12px;
+            box-shadow: 0 18px 60px rgba(0, 0, 0, .45);
+            background: #fff;
+        }
+
+        .face-ttbar {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin: 8px 0 6px;
+        }
+        .face-seg {
+            display: flex;
+            flex: 1;
+            border: 1px solid #e6e0f2;
+            border-radius: 8px;
+            overflow: hidden;
+        }
+        .face-seg button {
+            flex: 1;
+            padding: 6px 0;
+            font-size: 12px;
+            border: 0;
+            background: #fff;
+            color: #6b5f86;
+            cursor: pointer;
+        }
+        .face-seg button + button { border-left: 1px solid #efeaf8; }
+        .face-seg button.on { background: #7c4dff; color: #fff; }
+        .face-gen {
+            padding: 7px 14px;
+            font-size: 12px;
+            border: 0;
+            border-radius: 8px;
+            background: #7c4dff;
+            color: #fff;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+        .face-gen:disabled { background: #c9bdf0; cursor: default; }
+        .face-sub-title {
+            font-size: 11px;
+            color: #8b7fb0;
+            margin: 6px 0 2px;
+            padding-left: 2px;
+        }
+        .face-row { display: flex; align-items: center; gap: 6px; margin: 3px 0; }
+        .face-row label { flex: 0 0 58px; color: #666; font-size: 11px; }
+        .face-row input[type=range] { flex: 1 1 auto; height: 14px; accent-color: #8b5cf6; }
+        .face-row output {
+            flex: 0 0 46px;
+            text-align: right;
+            color: #333;
+            font-size: 11px;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .face-empty-hint { padding: 22px 8px; text-align: center; color: #aaa; font-size: 12px; line-height: 1.8; }
+</style>
+</head>
+<body>
+    <header class="chat-header">
+        <h1>随便聊聊</h1>
+    </header>
+    <main class="chat-messages" id="freeTalkMessages" role="log" aria-live="polite">
+        <div class="chat-message chat-message-assistant">
+            <div class="chat-bubble">你好！想聊些什么？</div>
+        </div>
+    </main>
+    <form class="chat-composer" id="freeTalkForm">
+        <div class="chat-composer-tools">
+            <button class="chat-image-button" id="freeTalkImageButton" type="button">添加图片</button>
+            <input id="freeTalkImageInput" type="file" accept="image/*" hidden>
+            <button class="chat-image-upload" id="freeTalkImageUpload" type="button" disabled>上传图片</button>
+            <button class="chat-image-button" id="faceToggleButton" type="button" disabled>3D 分析</button>
+            <div class="chat-image-preview" id="freeTalkImagePreview" hidden>
+                <img id="freeTalkImageThumbnail" alt="待发送图片预览">
+                <span class="chat-image-name" id="freeTalkImageName"></span>
+                <span id="freeTalkImageStatus"></span>
+                <a class="chat-image-url" id="freeTalkImageUrl" target="_blank" rel="noopener noreferrer" hidden></a>
+                <button class="chat-image-remove" id="freeTalkImageRemove" type="button">移除</button>
+            </div>
+        </div>
+        <div class="chat-input-row">
+            <textarea class="chat-input" id="freeTalkInput" rows="2" placeholder="输入消息，Enter 发送，Shift+Enter 换行" aria-label="聊天消息"></textarea>
+            <button class="chat-send" id="freeTalkSend" type="submit">发送</button>
+        </div>
+    </form>
+    <script>
+        const API_BASE = 'http://127.0.0.1:5002';
+        const freeTalkInput = document.getElementById('freeTalkInput');
+        const freeTalkImageInput = document.getElementById('freeTalkImageInput');
+        let freeTalkImageDataUrl = null;
+        let freeTalkUploadedImageUrl = null;
+        let freeTalkImageReading = false;
+        let freeTalkImageUploading = false;
+        let freeTalkBusy = false;
+        let freeTalkHistoryLoaded = false;
+        let freeTalkHistoryLoading = false;
+        let freeTalkHistoryErrorBubble = null;
+        const freeTalkHistory = [];
+
+        function updateComposerControls() {
+            const sendButton = document.getElementById('freeTalkSend');
+            const imageButton = document.getElementById('freeTalkImageButton');
+            const uploadButton = document.getElementById('freeTalkImageUpload');
+            const removeButton = document.getElementById('freeTalkImageRemove');
+            sendButton.disabled = freeTalkBusy || freeTalkImageReading || freeTalkImageUploading ||
+                (!!freeTalkImageDataUrl && !freeTalkUploadedImageUrl);
+            freeTalkInput.disabled = freeTalkBusy || freeTalkImageReading || freeTalkImageUploading;
+            imageButton.disabled = freeTalkBusy || freeTalkImageReading || freeTalkImageUploading;
+            uploadButton.disabled = freeTalkBusy || freeTalkImageReading || freeTalkImageUploading ||
+                !freeTalkImageDataUrl || !!freeTalkUploadedImageUrl;
+            removeButton.disabled = freeTalkBusy || freeTalkImageReading || freeTalkImageUploading;
+            freeTalkImageInput.disabled = freeTalkBusy || freeTalkImageReading || freeTalkImageUploading;
+            const faceBtn = document.getElementById('faceToggleButton');
+            if (faceBtn) faceBtn.disabled = freeTalkBusy || freeTalkImageReading || !freeTalkImageDataUrl;
+        }
+
+        (function bindFaceToggle() {
+            const btn = document.getElementById('faceToggleButton');
+            if (!btn) return;
+            btn.addEventListener('click', function () {
+                if (!freeTalkImageDataUrl) return;
+                if (typeof window.faceAnalyze === 'function') {
+                    window.faceAnalyze(freeTalkImageDataUrl);
+                }
+            });
+        })();
+
+        function clearFreeTalkImage() {
+            freeTalkImageDataUrl = null;
+            freeTalkUploadedImageUrl = null;
+            freeTalkImageInput.value = '';
+            document.getElementById('freeTalkImagePreview').hidden = true;
+            document.getElementById('freeTalkImageThumbnail').removeAttribute('src');
+            document.getElementById('freeTalkImageName').textContent = '';
+            document.getElementById('freeTalkImageStatus').textContent = '';
+            const imageUrlLink = document.getElementById('freeTalkImageUrl');
+            imageUrlLink.removeAttribute('href');
+            imageUrlLink.textContent = '';
+            imageUrlLink.hidden = true;
+            updateComposerControls();
+        }
+
+        marked.setOptions({ breaks: true, gfm: true });
+
+        function renderMarkdown(text) {
+            if (!text) return '（无内容）';
+            const container = document.createElement('div');
+            container.innerHTML = marked.parse(text);
+            container.querySelectorAll('a[href]').forEach(link => {
+                const url = link.getAttribute('href') || '';
+                if (/^https?:\/\//i.test(url)) {
+                    link.removeAttribute('href');
+                    link.dataset.url = url;
+                }
+            });
+            return container.innerHTML;
+        }
+
+        function appendFreeTalkMessage(role, text, isMarkdown, time = '') {
+            const row = document.createElement('div');
+            row.className = `chat-message chat-message-${role}`;
+            const content = document.createElement('div');
+            if (time) {
+                const timestamp = document.createElement('div');
+                timestamp.className = 'chat-message-time';
+                timestamp.textContent = time;
+                content.appendChild(timestamp);
+            }
+            const bubble = document.createElement('div');
+            bubble.className = 'chat-bubble';
+            if (isMarkdown) bubble.innerHTML = renderMarkdown(text);
+            else bubble.textContent = text;
+            content.appendChild(bubble);
+            row.appendChild(content);
+            const messages = document.getElementById('freeTalkMessages');
+            messages.appendChild(row);
+            messages.scrollTop = messages.scrollHeight;
+            return bubble;
+        }
+
+        function appendFreeTalkUserMessage(text, imageSrc, time = '') {
+            const bubble = appendFreeTalkMessage('user', text, false, time);
+            if (imageSrc) {
+                if (/^https?:\/\//i.test(imageSrc) || /^data:image\/[a-z0-9.+_-]+;base64,/i.test(imageSrc)) {
+                    const image = document.createElement('img');
+                    image.className = 'chat-bubble-image';
+                    image.src = imageSrc;
+                    image.alt = '用户图片';
+                    bubble.appendChild(image);
+                } else {
+                    const marker = document.createElement('div');
+                    marker.textContent = '（图片）';
+                    bubble.appendChild(marker);
+                }
+            }
+            return bubble;
+        }
+
+        function appendFreeTalkAssistantMessage(text, reasoning = '', time = '') {
+            const bubble = appendFreeTalkMessage('assistant', '', false, time);
+            const toggle = document.createElement('button');
+            toggle.className = 'thinking-toggle';
+            toggle.type = 'button';
+            toggle.textContent = '显示思考过程';
+            toggle.setAttribute('aria-expanded', 'false');
+            toggle.hidden = !reasoning;
+
+            const thinkingBody = document.createElement('div');
+            thinkingBody.className = 'thinking-body';
+            thinkingBody.hidden = true;
+            if (reasoning) thinkingBody.innerHTML = renderMarkdown(reasoning);
+
+            toggle.addEventListener('click', () => {
+                const isOpen = toggle.getAttribute('aria-expanded') === 'true';
+                toggle.setAttribute('aria-expanded', String(!isOpen));
+                toggle.textContent = isOpen ? '显示思考过程' : '隐藏思考过程';
+                thinkingBody.hidden = isOpen;
+            });
+
+            const answer = document.createElement('div');
+            if (text) answer.innerHTML = renderMarkdown(text);
+            bubble.append(toggle, thinkingBody, answer);
+            return { bubble, answer, toggle, thinkingBody };
+        }
+
+        async function loadFreeTalkHistory(refresh = false) {
+            if (freeTalkHistoryLoading || (freeTalkHistoryLoaded && !refresh)) return false;
+            freeTalkHistoryLoading = true;
+            const controls = document.querySelectorAll('#freeTalkForm button, #freeTalkInput, #freeTalkImageInput');
+            controls.forEach(control => { control.disabled = true; });
+            try {
+                const response = await fetch(`${API_BASE}/freetalk_history`, { cache: 'no-store' });
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+                const records = [];
+                const text = await response.text();
+                for (const line of text.split(/\r?\n/)) {
+                    const source = line.trim();
+                    if (!source) continue;
+                    try {
+                        const record = JSON.parse(source);
+                        if (record && (
+                            (typeof record.content === 'string' && record.content.trim()) ||
+                            (typeof record.reasoning === 'string' && record.reasoning.trim()) ||
+                            (typeof record.user_msg === 'string' && record.user_msg.trim()) ||
+                            (typeof record.user_img === 'string' && record.user_img.trim())
+                        )) records.push(record);
+                    } catch (error) {
+                        console.warn('[随便聊聊] 跳过格式错误的历史记录行:', error);
+                    }
+                }
+
+                if (freeTalkHistoryErrorBubble) {
+                    freeTalkHistoryErrorBubble.parentElement.remove();
+                    freeTalkHistoryErrorBubble = null;
+                }
+                if (records.length || refresh) {
+                    const messages = document.getElementById('freeTalkMessages');
+                    messages.replaceChildren();
+                    freeTalkHistory.length = 0;
+                    for (const record of records) {
+                        const userMessage = typeof record.user_msg === 'string' ? record.user_msg : '';
+                        const userImage = typeof record.user_img === 'string' ? record.user_img : '';
+                        if (userMessage.trim() || userImage.trim()) {
+                            appendFreeTalkUserMessage(userMessage, userImage, record.time || '');
+                            freeTalkHistory.push({ role: 'user', content: userMessage });
+                        }
+                        const answer = typeof record.content === 'string' ? record.content : '';
+                        const reasoning = typeof record.reasoning === 'string' ? record.reasoning : '';
+                        if (answer.trim() || reasoning.trim()) {
+                            appendFreeTalkAssistantMessage(answer, reasoning, record.time || '');
+                            freeTalkHistory.push({ role: 'assistant', content: answer });
+                        }
+                    }
+                }
+                freeTalkHistoryLoaded = true;
+                return true;
+            } catch (error) {
+                console.error('[随便聊聊] 加载聊天历史失败:', error);
+                if (freeTalkHistoryErrorBubble) {
+                    freeTalkHistoryErrorBubble.textContent = `历史记录加载失败：${error.message}`;
+                } else {
+                    freeTalkHistoryErrorBubble = appendFreeTalkMessage(
+                        'assistant',
+                        `历史记录加载失败：${error.message}`
+                    );
+                }
+                return false;
+            } finally {
+                freeTalkHistoryLoading = false;
+                updateComposerControls();
+            }
+        }
+
+        async function consumeSSE(response, onEvent) {
+            const reader = response.body.getReader();
+            const decoder = new TextDecoder();
+            let buffer = '';
+            const readEvent = block => {
+                const data = block.split(/\r?\n/)
+                    .filter(line => line.startsWith('data: '))
+                    .map(line => line.slice(6))
+                    .join('\n');
+                if (!data) return;
+                try {
+                    onEvent(JSON.parse(data));
+                } catch (error) {
+                    if (!(error instanceof SyntaxError)) throw error;
+                    console.warn('[随便聊聊] 忽略格式错误的流式事件:', error);
+                }
+            };
+            while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                buffer += decoder.decode(value, { stream: true });
+                const parts = buffer.split(/\r?\n\r?\n/);
+                buffer = parts.pop();
+                parts.forEach(readEvent);
+            }
+            buffer += decoder.decode();
+            if (buffer.trim()) readEvent(buffer);
+        }
+
+        async function sendFreeTalk(message, imageUrl) {
+            if (freeTalkBusy || (!message.trim() && !imageUrl)) return;
+            const previousAssistantCount = freeTalkHistory.filter(item => item.role === 'assistant').length;
+            appendFreeTalkUserMessage(message, imageUrl);
+            freeTalkBusy = true;
+            updateComposerControls();
+            const pendingReply = appendFreeTalkAssistantMessage('');
+            let streamedReply = '';
+            let streamedReasoning = '';
+            let streamError = '';
+            try {
+                const response = await fetch(`${API_BASE}/freetalk`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ msg: message, img: imageUrl })
+                });
+                if (!response.ok) {
+                    const detail = await response.text();
+                    throw new Error(detail || `HTTP ${response.status}`);
+                }
+
+                await consumeSSE(response, event => {
+                    if (event.type === 'error') streamError = event.msg || '请求失败';
+                    if (event.type === 'reasoning' && typeof event.text === 'string') {
+                        streamedReasoning += event.text;
+                        pendingReply.toggle.hidden = false;
+                        pendingReply.thinkingBody.textContent = streamedReasoning;
+                        const messages = document.getElementById('freeTalkMessages');
+                        messages.scrollTop = messages.scrollHeight;
+                    }
+                    if (event.type === 'content' && typeof event.text === 'string') {
+                        streamedReply += event.text;
+                        pendingReply.answer.textContent = streamedReply;
+                        const messages = document.getElementById('freeTalkMessages');
+                        messages.scrollTop = messages.scrollHeight;
+                    }
+                });
+                if (streamError) throw new Error(streamError);
+                if (imageUrl && freeTalkUploadedImageUrl === imageUrl) clearFreeTalkImage();
+                if (streamedReasoning) pendingReply.thinkingBody.innerHTML = renderMarkdown(streamedReasoning);
+                if (streamedReply) pendingReply.answer.innerHTML = renderMarkdown(streamedReply);
+                const refreshed = await loadFreeTalkHistory(true);
+                const currentAssistantCount = freeTalkHistory.filter(item => item.role === 'assistant').length;
+                if (refreshed && currentAssistantCount <= previousAssistantCount) {
+                    appendFreeTalkMessage('assistant', '（暂时没有回复）', false);
+                }
+            } catch (error) {
+                console.error('[随便聊聊] 发送失败:', error);
+                pendingReply.answer.textContent = `发送失败：${error.message}`;
+            } finally {
+                freeTalkBusy = false;
+                updateComposerControls();
+                freeTalkInput.focus();
+            }
+        }
+
+        document.getElementById('freeTalkImageButton').addEventListener('click', () => {
+            freeTalkImageInput.click();
+        });
+
+        document.getElementById('freeTalkImageUpload').addEventListener('click', async () => {
+            if (freeTalkImageUploading || !freeTalkImageDataUrl || freeTalkUploadedImageUrl) return;
+            freeTalkImageUploading = true;
+            document.getElementById('freeTalkImageStatus').textContent = '正在上传…';
+            updateComposerControls();
+            try {
+                const response = await fetch(`${API_BASE}/upload_image`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ img: freeTalkImageDataUrl })
+                });
+                const result = await response.json();
+                if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);
+                if (typeof result.url !== 'string' || !result.url.trim()) {
+                    throw new Error('上传响应缺少图片 URL');
+                }
+
+                freeTalkUploadedImageUrl = result.url;
+                freeTalkImageDataUrl = null;
+                const urlLink = document.getElementById('freeTalkImageUrl');
+                urlLink.href = result.url;
+                urlLink.textContent = result.url;
+                urlLink.hidden = false;
+                document.getElementById('freeTalkImageThumbnail').src = result.url;
+                document.getElementById('freeTalkImageStatus').textContent = '上传成功：';
+            } catch (error) {
+                console.error('[随便聊聊] 图片上传失败:', error);
+                document.getElementById('freeTalkImageStatus').textContent = `上传失败：${error.message}`;
+            } finally {
+                freeTalkImageUploading = false;
+                updateComposerControls();
+            }
+        });
+
+        freeTalkImageInput.addEventListener('change', () => {
+            const file = freeTalkImageInput.files && freeTalkImageInput.files[0];
+            if (!file) return;
+            freeTalkImageDataUrl = null;
+            freeTalkUploadedImageUrl = null;
+            const urlLink = document.getElementById('freeTalkImageUrl');
+            urlLink.removeAttribute('href');
+            urlLink.textContent = '';
+            urlLink.hidden = true;
+            document.getElementById('freeTalkImageStatus').textContent = '';
+            document.getElementById('freeTalkImagePreview').hidden = false;
+            if (!file.type.startsWith('image/')) {
+                document.getElementById('freeTalkImageName').textContent = '请选择图片文件';
+                document.getElementById('freeTalkImageThumbnail').removeAttribute('src');
+                freeTalkImageInput.value = '';
+                updateComposerControls();
+                return;
+            }
+
+            freeTalkImageReading = true;
+            document.getElementById('freeTalkImageName').textContent = `正在读取：${file.name}`;
+            document.getElementById('freeTalkImageThumbnail').removeAttribute('src');
+            updateComposerControls();
+            const reader = new FileReader();
+            reader.onload = () => {
+                freeTalkImageReading = false;
+                if (typeof reader.result !== 'string') {
+                    document.getElementById('freeTalkImageName').textContent = '图片读取失败';
+                    freeTalkImageInput.value = '';
+                    updateComposerControls();
+                    return;
+                }
+                freeTalkImageDataUrl = reader.result;
+                document.getElementById('freeTalkImageThumbnail').src = reader.result;
+                document.getElementById('freeTalkImageName').textContent = file.name;
+                document.getElementById('freeTalkImageStatus').textContent = '待上传';
+                updateComposerControls();
+            };
+            reader.onerror = () => {
+                console.error('[随便聊聊] 图片读取失败:', reader.error);
+                freeTalkImageReading = false;
+                document.getElementById('freeTalkImageName').textContent = '图片读取失败';
+                freeTalkImageDataUrl = null;
+                freeTalkImageInput.value = '';
+                updateComposerControls();
+            };
+            try {
+                reader.readAsDataURL(file);
+            } catch (error) {
+                freeTalkImageReading = false;
+                document.getElementById('freeTalkImageName').textContent = '图片读取失败';
+                freeTalkImageInput.value = '';
+                console.error('[随便聊聊] 图片读取失败:', error);
+                updateComposerControls();
+            }
+        });
+
+        document.getElementById('freeTalkImageRemove').addEventListener('click', () => {
+            clearFreeTalkImage();
+        });
+
+        document.getElementById('freeTalkForm').addEventListener('submit', event => {
+            event.preventDefault();
+            const message = freeTalkInput.value.trim();
+            const imageUrl = freeTalkUploadedImageUrl;
+            if (freeTalkImageReading || freeTalkImageUploading) return;
+            if (freeTalkImageDataUrl && !imageUrl) {
+                document.getElementById('freeTalkImageStatus').textContent = '请先点击“上传图片”';
+                return;
+            }
+            if (!message && !imageUrl) return;
+            freeTalkInput.value = '';
+            sendFreeTalk(message, imageUrl);
+        });
+
+        freeTalkInput.addEventListener('keydown', event => {
+            if (event.key === 'Enter' && !event.shiftKey) {
+                event.preventDefault();
+                document.getElementById('freeTalkForm').requestSubmit();
+            }
+        });
+
+        document.addEventListener('click', event => {
+            const link = event.target.closest('a[data-url]');
+            if (!link) return;
+            event.preventDefault();
+            const url = link.dataset.url;
+            if (window.pywebview && window.pywebview.api) {
+                window.pywebview.api.open_url(url);
+            } else {
+                fetch(`${API_BASE}/open?url=${encodeURIComponent(url)}`).catch(error => {
+                    console.error('[随便聊聊] 打开链接失败:', error);
+                });
+            }
+        });
+
+        loadFreeTalkHistory();
+    </script>
+    <aside class="face-panel" id="facePanel" aria-label="3D 面部分析">
+        <div class="face-panel-head">
+            <h2>3D 面部分析 · 3DDFA-V3</h2>
+            
+                    <button class="face-set" id="faceServerBtn" type="button">设置</button>
+            <button class="face-close" id="faceClose" type="button">收起</button>
+        </div>
+        <div class="face-original" id="faceOriginal"><span class="face-empty">选择图片后显示原图</span></div>
+        <div class="face-view" id="faceView"><span class="face-badge">3D 预览 · 可拖拽旋转</span><img id="faceHd" alt="" style="display:none;position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#fff;z-index:3"></div>
+        <div class="face-ttbar">
+                            <div class="face-seg" id="faceTexSeg">
+                                <button type="button" data-tex="photo" class="on">真实</button>
+                                <button type="button" data-tex="blend">美颜</button>
+                                <button type="button" data-tex="bfm">理想化</button>
+                            </div>
+                            <button type="button" class="face-gen" id="faceTTBtn">生成 3D</button>
+                        </div>
+        <div class="face-status" id="faceStatus"></div>
+        <div class="face-params" id="faceParams">
+            <div class="face-empty-hint">选择图片后自动重建<br>这里会列出 62 维可拖动参数</div>
+        </div>
+    </aside>
+
+    <script>
+        (function () {
+            'use strict';
+            var FACE_BASE = 'http://127.0.0.1:5003';
+            var FACE_TOKEN = '';
+            var FACE_DEFAULT = 'http://127.0.0.1:5003';
+
+            // ---------- 服务端地址与鉴权 ----------
+            function normalizeFaceUrl(u) {
+                u = String(u || '').trim();
+                if (!u) return '';
+                if (!/^https?:\/\//i.test(u)) u = 'http://' + u;
+                return u.replace(/\/+$/, '');
+            }
+
+            function setFaceServer(base, token, persist) {
+                FACE_BASE = normalizeFaceUrl(base) || FACE_DEFAULT;
+                if (token !== undefined && token !== null) FACE_TOKEN = String(token).trim();
+                if (persist) {
+                    localStorage.setItem('facer3d', FACE_BASE);
+                    localStorage.setItem('facer3d_token', FACE_TOKEN);
+                    localStorage.setItem('facer3d_manual', '1'); // 手动设置过，优先于 FACER 下发的配置
+                }
+                var info = document.getElementById('faceServerInfo');
+                if (info) info.textContent = FACE_BASE.replace(/^https?:\/\//, '');
+            }
+
+            function faceFetch(path, opts) {
+                opts = opts || {};
+                opts.headers = opts.headers || {};
+                if (FACE_TOKEN) opts.headers['X-Face-Token'] = FACE_TOKEN;
+                return fetch(FACE_BASE + path, opts);
+            }
+
+            function askFaceServer() {
+                var v = window.prompt('3D 服务地址（IP:端口 或完整 URL），留空恢复本机默认\n当前：' + FACE_BASE, FACE_BASE);
+                if (v === null) return;
+                var t = window.prompt('访问口令（服务端没设就留空）', FACE_TOKEN);
+                if (t === null) return;
+                setFaceServer(v, t, true);
+                checkHealth();
+            }
+            // ---------- 全局状态 ----------
+            var statusEl = document.getElementById('faceStatus');
+            var origEl = document.getElementById('faceOriginal');
+            var viewEl = document.getElementById('faceView');
+            var paramsEl = document.getElementById('faceParams');
+            var toggleBtn = document.getElementById('faceToggleButton');
+            var closeBtn = document.getElementById('faceClose');
+
+            var params = null;
+        var ttTimer = null;
+            var lastImage = null;
+        var retouchedImage = null;
+            var ttBusy = false;
+
+            // ---------- 面板开关 ----------
+            function setStatus(text, isErr) {
+                statusEl.textContent = text || '';
+                statusEl.classList.toggle('err', !!isErr);
+            }
+
+            function openPanel() {
+                document.body.classList.add('face-open');
+            }
+
+            function closePanel() {
+                document.body.classList.remove('face-open');
+            }
+
+            function b64ToBytes(b64) {
+                var bin = atob(b64), buf = new ArrayBuffer(bin.length), u8 = new Uint8Array(buf), i;
+                for (i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+                return buf;
+            }
+
+            var ttFrames = [], ttYawN = 9, ttPitchN = 5, ttYaw = 4, ttPitch = 2, ttDrag = null;
+
+            // ---------- 转台：取帧 / 拖动 ----------
+        function showTT(yawIdx, pitchIdx) {
+            if (!ttFrames.length) return;
+            ttYaw = Math.max(0, Math.min(ttYawN - 1, yawIdx));
+            ttPitch = Math.max(0, Math.min(ttPitchN - 1, pitchIdx));
+            var img = document.getElementById('faceHd');
+            if (!img) return;
+            img.src = ttFrames[ttPitch * ttYawN + ttYaw];
+            img.style.display = 'block';
+            if (viewEl) viewEl.classList.add('has-hd');
+        }
+
+        function bindTTDrag() {
+            var el = document.getElementById('faceView');
+            if (!el || el.dataset.ttBound) return;
+            el.dataset.ttBound = '1';
+            el.style.cursor = 'move';
+            el.addEventListener('mousedown', function (e) {
+                if (!ttFrames.length) return;
+                ttDrag = { x: e.clientX, y: e.clientY, yaw: ttYaw, pitch: ttPitch };
+                e.preventDefault();
+            });
+            window.addEventListener('mousemove', function (e) {
+                if (!ttDrag) return;
+                var dy = Math.round((e.clientX - ttDrag.x) / 26);
+                var dp = Math.round((ttDrag.y - e.clientY) / 26);
+                showTT(ttDrag.yaw + dy, ttDrag.pitch + dp);
+            });
+            window.addEventListener('mouseup', function () { ttDrag = null; });
+            el.addEventListener('wheel', function (e) {
+                if (!ttFrames.length) return;
+                showTT(ttYaw + (e.deltaX > 0 ? 1 : e.deltaX < 0 ? -1 : 0),
+                       ttPitch + (e.deltaY > 0 ? 1 : e.deltaY < 0 ? -1 : 0));
+                e.preventDefault();
+            }, { passive: false });
+        }
+
+        var skinState = { wrinkle: 0, smooth: 0, even: 0, whiten: 0,
+            wrinkle_forehead: 0, wrinkle_glabella: 0, wrinkle_crow: 0,
+            wrinkle_nasolabial: 0, wrinkle_marionette: 0 };
+        (function () {
+            var m = /[?&]skinw=([\d.]+)/.exec(location.search);
+            if (m) skinState.wrinkle = parseFloat(m[1]);
+        })();
+        var SKIN_DEFS = [
+            { key: 'smooth', label: '磨皮' },
+            { key: 'even', label: '肤色均匀' },
+            { key: 'whiten', label: '提亮美白' },
+            { key: 'wrinkle', label: '去皱（全脸）', group: '去皱' },
+            { key: 'wrinkle_forehead', label: '抬头纹', group: '去皱' },
+            { key: 'wrinkle_glabella', label: '川字纹', group: '去皱' },
+            { key: 'wrinkle_crow', label: '鱼尾纹', group: '去皱' },
+            { key: 'wrinkle_nasolabial', label: '法令纹', group: '去皱' },
+            { key: 'wrinkle_marionette', label: '嘴角纹', group: '去皱' }
+        ];
+
+        function buildSkinPanel() {
+            var head = document.createElement('div');
+            head.className = 'face-group-title';
+            head.textContent = '皮肤（图像）';
+            head.style.cursor = 'pointer';
+            head.title = '点击展开 / 收起';
+            var body = document.createElement('div');
+            head.addEventListener('click', function () {
+                body.style.display = body.style.display === 'none' ? 'block' : 'none';
+            });
+            paramsEl.appendChild(head);
+            paramsEl.appendChild(body);
+            var lastGroup = null;
+            SKIN_DEFS.forEach(function (d) {
+                if (d.group && d.group !== lastGroup) {
+                    var sub = document.createElement('div');
+                    sub.className = 'face-sub-title';
+                    sub.textContent = d.group;
+                    body.appendChild(sub);
+                    lastGroup = d.group;
+                }
+                var row = document.createElement('div');
+                row.className = 'face-row';
+                var lb = document.createElement('label');
+                lb.textContent = d.label;
+                var inp = document.createElement('input');
+                inp.type = 'range';
+                inp.min = 0;
+                inp.max = 1;
+                inp.step = 0.05;
+                inp.value = skinState[d.key];
+                var out = document.createElement('output');
+                out.textContent = Number(skinState[d.key]).toFixed(2);
+                inp.addEventListener('input', function () {
+                    skinState[d.key] = parseFloat(inp.value);
+                    out.textContent = Number(inp.value).toFixed(2);
+                    scheduleApply();
+                });
+                row.appendChild(lb);
+                row.appendChild(inp);
+                row.appendChild(out);
+                body.appendChild(row);
+            });
+        }
+
+        var texMode = 'photo';
+        var ttDirty = false;
+
+        (function bindTexBar() {
+            var seg = document.getElementById('faceTexSeg');
+            var gen = document.getElementById('faceTTBtn');
+            if (seg) {
+                seg.addEventListener('click', function (ev) {
+                    var b = ev.target.closest ? ev.target.closest('button[data-tex]') : null;
+                    if (!b) return;
+                    texMode = b.getAttribute('data-tex');
+                    Array.prototype.forEach.call(seg.querySelectorAll('button'), function (x) {
+                        x.classList.toggle('on', x === b);
+                    });
+                    ttDirty = true;
+                    setStatus('皮肤来源：' + b.textContent + ' · 点「生成 3D」重渲', false);
+                });
+            }
+            if (gen) gen.addEventListener('click', function () { renderTurntable(); });
+        })();
+
+        function renderTurntable() {
+            if (!lastImage) { setStatus('请先选择图片', true); return; }
+            setStatus('转台渲染中…（先出中心帧，其余逐帧到达）', false);
+            var btn = document.getElementById('faceTTBtn');
+            if (btn) btn.disabled = true;
+            var t0 = Date.now(), shown = false, meta = null, got = 0;
+            faceFetch('/api/turntable', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ image: (retouchedImage || lastImage), res: 1000, subdiv: 2, yaw_frames: 9, pitch_frames: 5, stream: 1, texture: texMode, params: (params && params.length === 257) ? params : undefined, skin: (retouchedImage ? {} : skinState) })
+            })
+                .then(function (resp) {
+                    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+                    if (!resp.body || !resp.body.getReader) {
+                        return resp.json().then(function (r) {
+                            if (!r.ok || !r.images) throw new Error(r.error || '转台渲染失败');
+                            ttFrames = r.images.map(function (b) { return 'data:image/webp;base64,' + b; });
+                            ttYawN = r.yaw_frames; ttPitchN = r.pitch_frames;
+                            if (r.params && !params) { params = r.params.slice(); buildSliders(params, r.groups); }
+                            showTT(Math.floor(ttYawN / 2), Math.floor(ttPitchN / 2));
+                            bindTTDrag();
+                            setStatus('转台就绪 · ' + ttYawN + '×' + ttPitchN + ' 帧 · 拖动旋转 · ' + r.ms + ' ms', false);
+                        });
+                    }
+                    var reader = resp.body.getReader(), dec = new TextDecoder(), buf = '';
+                    function pump() {
+                        return reader.read().then(function (chunk) {
+                            if (chunk.done) return;
+                            buf += dec.decode(chunk.value, { stream: true });
+                            var idx;
+                            while ((idx = buf.indexOf('\n')) >= 0) {
+                                var line = buf.slice(0, idx); buf = buf.slice(idx + 1);
+                                if (!line) continue;
+                                var msg;
+                                try { msg = JSON.parse(line); } catch (e) { continue; }
+                                if (msg.error) { setStatus('转台失败：' + msg.error, true); return; }
+                                if (msg.meta) {
+                                    meta = msg.meta;
+                                    ttYawN = meta.yaw_frames; ttPitchN = meta.pitch_frames;
+                                    ttFrames = new Array(ttYawN * ttPitchN);
+                                    if (meta.params && !params) { params = meta.params.slice(); buildSliders(params, meta.groups); }
+                                    return pump();
+                                }
+                                if (typeof msg.i === 'number') {
+                                    ttFrames[msg.i] = 'data:image/webp;base64,' + msg.img;
+                                    got++;
+                                    if (!shown) {
+                                        shown = true;
+                                        var cy = Math.floor(ttYawN / 2), cp = Math.floor(ttPitchN / 2);
+                                        showTT(cy, cp); bindTTDrag();
+                                        setStatus('中心帧已出（' + ((Date.now() - t0) / 1000).toFixed(1) + 's）· 其余加载中 ' + got + '/' + (ttYawN * ttPitchN), false);
+                                    } else if (got === ttYawN * ttPitchN) {
+                                        setStatus('转台就绪 · ' + ttYawN + '×' + ttPitchN + ' 帧 · 拖动旋转 · ' + ((Date.now() - t0) / 1000).toFixed(1) + 's', false);
+                                    }
+                                }
+                            }
+                            return pump();
+                        });
+                    }
+                    return pump();
+                })
+                .catch(function (e) { setStatus('转台失败：' + e.message, true); })
+                .then(function () { ttBusy = false; });
+        }
+
+            // ---------- 参数滑条 ----------
+            function labelFor(group, k) {
+                if (group.key === 'id') return 'ID ' + (k + 1);
+                if (group.key === 'exp') return '表情 ' + (k + 1);
+                if (group.key === 'angle') return ['俯仰', '偏航', '翻滚'][k];
+                if (group.key === 'trans') return ['X', 'Y', 'Z'][k];
+                return '光照 ' + (k + 1);
+            }
+
+            function buildSliders(list, groups) {
+                paramsEl.innerHTML = '';
+                buildSkinPanel();
+                groups.forEach(function (group) {
+                    var head = document.createElement('div');
+                    head.className = 'face-group-title';
+                    head.textContent = group.label;
+                    var count = document.createElement('span');
+                    count.textContent = group.count + ' 维';
+                    head.appendChild(count);
+                    head.style.cursor = 'pointer';
+                    head.title = '点击展开 / 收起';
+                    paramsEl.appendChild(head);
+
+                    // 257 维全部开放，默认只展开较短的三组
+                    var bodyWrap = document.createElement('div');
+                    var openByDefault = (group.key === 'angle' || group.key === 'trans' || group.key === 'sh');
+                    bodyWrap.style.display = openByDefault ? 'block' : 'none';
+                    head.addEventListener('click', function () {
+                        bodyWrap.style.display = bodyWrap.style.display === 'none' ? 'block' : 'none';
+                    });
+                    paramsEl.appendChild(bodyWrap);
+
+                    for (var k = 0; k < group.count; k++) {
+                        (function (index, group, k) {
+                            var row = document.createElement('div');
+                            row.className = 'face-row';
+                            var label = document.createElement('label');
+                            label.textContent = labelFor(group, k);
+                            var input = document.createElement('input');
+                            input.type = 'range';
+                            // 以当前值为中心给一段可拖动区间，避免初始值被夹到边界
+                            var base = Number(list[index]);
+                            var span = group.range;
+                            input.min = (base - span).toFixed(4);
+                            input.max = (base + span).toFixed(4);
+                            input.step = ((2 * span) / 200).toFixed(4);
+                            input.value = base;
+                            var out = document.createElement('output');
+                            out.textContent = base.toFixed(2);
+                            input.addEventListener('input', function () {
+                                params[index] = parseFloat(input.value);
+                                out.textContent = Number(input.value).toFixed(2);
+                                scheduleApply();
+                            });
+                            row.appendChild(label);
+                            row.appendChild(input);
+                            row.appendChild(out);
+                            bodyWrap.appendChild(row);
+                        })(group.start + k, group, k);
+                    }
+                });
+            }
+
+            function scheduleApply() {
+                clearTimeout(ttTimer);
+                ttTimer = setTimeout(function () {
+                    ttDirty = true;
+                    if (!lastImage) return;
+                    if (hasRetouch()) {
+                        applyRetouch();
+                    } else if (!ttBusy) {
+                        resetRetouch();
+                        setStatus('参数已修改 · 点「生成 3D」查看效果', false);
+                    }
+                }, 600);
+            }
+
+            function hasRetouch() {
+                var ks = ['wrinkle', 'smooth', 'even', 'whiten', 'wrinkle_forehead',
+                          'wrinkle_glabella', 'wrinkle_crow', 'wrinkle_nasolabial',
+                          'wrinkle_marionette'];
+                for (var i = 0; i < ks.length; i++) {
+                    if ((skinState[ks[i]] || 0) > 0.001) return true;
+                }
+                return false;
+            }
+
+            function showOrig(src, tip) {
+                if (!origEl) return;
+                origEl.innerHTML = '';
+                var im = new Image();
+                im.src = src;
+                im.alt = tip || '图片';
+                origEl.appendChild(im);
+            }
+
+            function resetRetouch() {
+                retouchedImage = null;
+                if (lastImage) showOrig(lastImage, '用户原图');
+            }
+
+            var retouchSeq = 0;
+            function applyRetouch() {
+                if (!lastImage) return;
+                var masks = {};
+                ['forehead', 'glabella', 'crow', 'nasolabial', 'marionette'].forEach(function (p) {
+                    var v = Math.max(skinState['wrinkle_' + p] || 0, skinState.wrinkle || 0);
+                    if (v > 0.001) masks[p] = v;
+                });
+                var seq = ++retouchSeq;
+                setStatus('皮肤处理中…', false);
+                faceFetch('/api/retouch', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        image: lastImage, masks: masks, res: 1000, feather: 13, brighten: 0.04,
+                        smooth: skinState.smooth || 0,
+                        even: skinState.even || 0,
+                        whiten: skinState.whiten || 0
+                    })
+                }).then(function (r) { return r.json(); }).then(function (j) {
+                    if (seq !== retouchSeq) return;
+                    if (!j.ok) { setStatus('皮肤处理失败：' + (j.error || '未知'), true); return; }
+                    retouchedImage = j.image;
+                    showOrig(j.image, '美化后预览');
+                    setStatus('皮肤已更新（' + j.ms + ' ms）· 点「生成 3D」看 3D 效果', false);
+                }).catch(function (e) {
+                    setStatus('皮肤处理失败：' + e.message, true);
+                });
+            }
+
+
+            function analyzeImage(dataUrl) {
+                lastImage = dataUrl;
+                retouchedImage = null;
+                openPanel();
+                origEl.innerHTML = '';
+                var img = new Image();
+                img.src = dataUrl;
+                img.alt = '用户原图';
+                origEl.appendChild(img);
+                params = null;
+                paramsEl.innerHTML = '';
+                buildSkinPanel();
+                ttDirty = true;
+                setStatus('已选图 · 点「生成 3D」开始重建（约 10 秒）', false);
+                if (/[?&]rtdemo=1/.test(location.search)) {
+                    setTimeout(function () {
+                        skinState.wrinkle_forehead = 0.9;
+                        skinState.smooth = 0.4;
+                        applyRetouch();
+                    }, 800);
+                }
+            }
+
+            window.faceAnalyze = analyzeImage;
+
+            function checkHealth() {
+                faceFetch('/api/health').then(function (r) {
+                    return r.json();
+                }).then(function (h) {
+                    if (h.error) setStatus('3D 服务异常：' + h.error, true);
+                    else if (!h.ready) setStatus('3D 服务启动中…（加载模型约 15 秒）', false);
+                    else setStatus('已连接 · ' + (h.gpu || h.device) +
+                    (h.token_required ? (state.token ? ' · 已鉴权' : ' · 缺口令') : ''), false);
+                }).catch(function () {
+                    setStatus('3D 服务未就绪 · 点「生成 3D」再试（首次连接可能较慢）', false);
+                });
+            }
+
+            function bootFace() {
+                var qs = new URLSearchParams(location.search);
+                var qsApi = qs.get('face_api'), qsTok = qs.get('face_token');
+                if (qsApi) { setFaceServer(qsApi, qsTok || '', false); return checkHealth(); }
+                // 以 FACER 下发的 face_server.json 为准；只有用户手动点过「设置」才优先本地缓存。
+                // 内网/公网由 FACER 端判断（本机 5003 通就用 127.0.0.1，否则给公网地址），前端不探测。
+                fetch('/api/faceserver').then(function (r) { return r.json(); }).then(function (j) {
+                    var manual = localStorage.getItem('facer3d_manual') === '1';
+                    var lsApi = localStorage.getItem('facer3d') || '';
+                    if (manual && lsApi) {
+                        setFaceServer(lsApi, localStorage.getItem('facer3d_token') || '', false);
+                    } else {
+                        setFaceServer((j && j.server) || '', (j && j.token) || '', false);
+                    }
+                    checkHealth();
+                }).catch(function () {
+                    setFaceServer(localStorage.getItem('facer3d') || '',
+                                   localStorage.getItem('facer3d_token') || '', false);
+                    checkHealth();
+                });
+            }
+            bootFace();
+
+            // 便于直接展示：地址栏带 ?face=1 时自动展开侧栏
+            if (/[?&]face=1/.test(location.search)) openPanel();
+
+            // ?demo=1 时自动拉一张示例图跑完整流程（便于演示 / 自检）
+            if (/[?&]demo=1/.test(location.search)) {
+                fetch('/demo.jpg').then(function (r) {
+                    if (!r.ok) throw new Error('HTTP ' + r.status);
+                    return r.blob();
+                }).then(function (blob) {
+                    var reader = new FileReader();
+                    reader.onload = function () { analyzeImage(String(reader.result)); };
+                    reader.readAsDataURL(blob);
+                }).catch(function (e) {
+                    setStatus('示例图加载失败：' + e.message, true);
+                });
+            }
+        })();
+    </script>
+</body>
+</html>
