@@ -1027,46 +1027,36 @@
             if (m) skinState.wrinkle_forehead_low = parseFloat(m[1]);
         })();
         var SKIN_DEFS = [
+            { key: 'wrinkle_forehead_up', label: '额头·上' },
+            { key: 'wrinkle_forehead_mid', label: '额头·中' },
+            { key: 'wrinkle_forehead_low', label: '额头·下（眉上）' },
+            { key: 'wrinkle_glabella_left', label: '川字·左' },
+            { key: 'wrinkle_glabella_right', label: '川字·右' },
+            { key: 'wrinkle_crow_left', label: '鱼尾·左' },
+            { key: 'wrinkle_crow_right', label: '鱼尾·右' },
+            { key: 'wrinkle_under_eye_left', label: '泪沟·左' },
+            { key: 'wrinkle_under_eye_right', label: '泪沟·右' },
+            { key: 'wrinkle_nasolabial_left', label: '法令·左' },
+            { key: 'wrinkle_nasolabial_right', label: '法令·右' },
+            { key: 'wrinkle_marionette_left', label: '嘴角·左' },
+            { key: 'wrinkle_marionette_right', label: '嘴角·右' },
             { key: 'smooth', label: '磨皮' },
             { key: 'even', label: '肤色均匀' },
-            { key: 'whiten', label: '提亮美白' },
-            { key: 'wrinkle_forehead_up', label: '额头·上', group: '去皱 · 额头' },
-            { key: 'wrinkle_forehead_mid', label: '额头·中', group: '去皱 · 额头' },
-            { key: 'wrinkle_forehead_low', label: '额头·下（眉上）', group: '去皱 · 额头' },
-            { key: 'wrinkle_glabella_left', label: '川字 · 左', group: '去皱 · 眉间/眼周' },
-            { key: 'wrinkle_glabella_right', label: '川字 · 右', group: '去皱 · 眉间/眼周' },
-            { key: 'wrinkle_crow_left', label: '鱼尾 · 左', group: '去皱 · 眉间/眼周' },
-            { key: 'wrinkle_crow_right', label: '鱼尾 · 右', group: '去皱 · 眉间/眼周' },
-            { key: 'wrinkle_under_eye_left', label: '泪沟 · 左', group: '去皱 · 眉间/眼周' },
-            { key: 'wrinkle_under_eye_right', label: '泪沟 · 右', group: '去皱 · 眉间/眼周' },
-            { key: 'wrinkle_nasolabial_left', label: '法令 · 左', group: '去皱 · 口周' },
-            { key: 'wrinkle_nasolabial_right', label: '法令 · 右', group: '去皱 · 口周' },
-            { key: 'wrinkle_marionette_left', label: '嘴角 · 左', group: '去皱 · 口周' },
-            { key: 'wrinkle_marionette_right', label: '嘴角 · 右', group: '去皱 · 口周' }
+            { key: 'whiten', label: '提亮美白' }
         ];
 
         function buildSkinPanel() {
             paramsSkin.innerHTML = '';
-            var head = document.createElement('div');
-            head.className = 'face-group-title';
-            head.textContent = '皮肤 / 去皱（2D）';
-            head.style.cursor = 'pointer';
-            head.title = '点击展开 / 收起';
-            var body = document.createElement('div');
-            head.addEventListener('click', function () {
-                body.style.display = body.style.display === 'none' ? 'block' : 'none';
-            });
-            paramsSkin.appendChild(head);
-            paramsSkin.appendChild(body);
-            var lastGroup = null;
-            SKIN_DEFS.forEach(function (d) {
-                if (d.group && d.group !== lastGroup) {
-                    var sub = document.createElement('div');
-                    sub.className = 'face-sub-title';
-                    sub.textContent = d.group;
-                    body.appendChild(sub);
-                    lastGroup = d.group;
-                }
+
+            function group(title) {
+                var head = document.createElement('div');
+                head.className = 'face-group-title';
+                head.textContent = title;
+                paramsSkin.appendChild(head);
+                return head;
+            }
+
+            function rowFor(d) {
                 var row = document.createElement('div');
                 row.className = 'face-row';
                 var lb = document.createElement('label');
@@ -1087,7 +1077,17 @@
                 row.appendChild(lb);
                 row.appendChild(inp);
                 row.appendChild(out);
-                body.appendChild(row);
+                paramsSkin.appendChild(row);
+            }
+
+            group('去皱');
+            SKIN_DEFS.forEach(function (d) {
+                if (d.key.indexOf('wrinkle_') === 0) rowFor(d);
+            });
+
+            group('皮肤');
+            SKIN_DEFS.forEach(function (d) {
+                if (d.key.indexOf('wrinkle_') !== 0) rowFor(d);
             });
         }
 
