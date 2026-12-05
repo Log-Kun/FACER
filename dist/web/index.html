@@ -888,7 +888,7 @@
             <div class="face-col">
                 <div class="face-col-head">③ 3D 重建 <span>按第 2 栏出图</span></div>
                 <div class="face-shot" id="faceView">
-                    <span class="face-badge">3D 预览 · 可拖拽旋转</span>
+                    <span class="face-badge">3D 预览 · 拖拽旋转 · 滚轮缩放</span>
                     <img id="faceHd" alt="" style="display:none;position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#fff;z-index:3">
                 </div>
                 <div class="face-actions">
@@ -981,18 +981,24 @@
                 return buf;
             }
 
-            var ttFrames = [], ttYawN = 9, ttPitchN = 5, ttYaw = 4, ttPitch = 2, ttDrag = null;
+            var ttFrames = [], ttYawN = 9, ttPitchN = 5, ttYaw = 4, ttPitch = 2, ttDrag = null, ttZoom = 1;
 
             // ---------- 转台：取帧 / 拖动 ----------
         function showTT(yawIdx, pitchIdx) {
-            if (!ttFrames.length) return;
-            ttYaw = Math.max(0, Math.min(ttYawN - 1, yawIdx));
-            ttPitch = Math.max(0, Math.min(ttPitchN - 1, pitchIdx));
+            if (!ttFrames.length) return false;
+            var ny = Math.max(0, Math.min(ttYawN - 1, yawIdx));
+            var np = Math.max(0, Math.min(ttPitchN - 1, pitchIdx));
+            var src = ttFrames[np * ttYawN + ny];
+            if (!src) { setStatus('该角度还在生成中…', false); return false; }
+            ttYaw = ny;
+            ttPitch = np;
             var img = document.getElementById('faceHd');
-            if (!img) return;
-            img.src = ttFrames[ttPitch * ttYawN + ttYaw];
+            if (!img) return false;
+            img.src = src;
+            img.style.transform = 'scale(' + ttZoom + ')';
             img.style.display = 'block';
             if (viewEl) viewEl.classList.add('has-hd');
+            return true;
         }
 
         function bindTTDrag() {
@@ -1009,14 +1015,21 @@
                 if (!ttDrag) return;
                 var dy = Math.round((e.clientX - ttDrag.x) / 26);
                 var dp = Math.round((ttDrag.y - e.clientY) / 26);
-                showTT(ttDrag.yaw + dy, ttDrag.pitch + dp);
+                var ny = Math.max(0, Math.min(ttYawN - 1, ttDrag.yaw + dy));
+                var np = Math.max(0, Math.min(ttPitchN - 1, ttDrag.pitch + dp));
+                if (!ttFrames[np * ttYawN + ny]) { setStatus('该角度还在生成中…', false); return; }
+                showTT(ny, np);
             });
             window.addEventListener('mouseup', function () { ttDrag = null; });
             el.addEventListener('wheel', function (e) {
                 if (!ttFrames.length) return;
-                showTT(ttYaw + (e.deltaX > 0 ? 1 : e.deltaX < 0 ? -1 : 0),
-                       ttPitch + (e.deltaY > 0 ? 1 : e.deltaY < 0 ? -1 : 0));
                 e.preventDefault();
+                ttZoom = Math.min(5, Math.max(1, ttZoom * (e.deltaY < 0 ? 1.12 : 0.89)));
+                var img = document.getElementById('faceHd');
+                if (img) {
+                    img.style.transformOrigin = 'center center';
+                    img.style.transform = 'scale(' + ttZoom.toFixed(3) + ')';
+                }
             }, { passive: false });
         }
 
@@ -1106,6 +1119,9 @@
         function renderTurntable() {
             if (!lastImage) { setStatus('请先选择图片', true); return; }
             setStatus('转台渲染中…（先出中心帧，其余逐帧到达）', false);
+            ttZoom = 1;
+            var _hd0 = document.getElementById('faceHd');
+            if (_hd0) _hd0.style.transform = '';
             var btn = document.getElementById('btn3d');
             if (btn) btn.disabled = true;
             ttBusy = true;
