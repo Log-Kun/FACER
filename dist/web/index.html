@@ -198,14 +198,14 @@
         }
         /* ---------- 3D 面部分析面板（右侧边栏） ---------- */
         body { transition: padding-right .18s ease; }
-        body.face-open { padding-right: 452px; }
+        body.face-open { padding-right: min(1080px, 88vw); }
 
         .face-panel {
             position: fixed;
             top: 0;
             right: 0;
             bottom: 0;
-            width: 452px;
+            width: min(1080px, 88vw);
             display: none;
             flex-direction: column;
             gap: 10px;
@@ -218,10 +218,9 @@
 
         body.face-open .face-panel { display: flex; }
 
-        .face-panel-head h2 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .face-panel-head { display: flex; align-items: center; gap: 8px; }
+        .face-panel-head h2 { margin: 0; font-size: 15px; font-weight: 600; flex: 1 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .face-panel-head .face-set, .face-panel-head .face-close { flex: 0 0 auto; white-space: nowrap; }
-        .face-panel-head { display: flex; align-items: center; justify-content: space-between; }
-        .face-panel-head h2 { margin: 0; font-size: 15px; font-weight: 600; }
         .face-server {
             margin-left: auto; margin-right: 6px; font-size: 11px; color: #8a8794;
             max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -229,46 +228,75 @@
         .face-set {
             border: 1px solid #ddd9e6; background: #fff; color: #5b5a66;
             font-size: 12px; padding: 4px 9px; border-radius: 8px; cursor: pointer;
-            margin-right: 6px;
         }
         .face-set:hover { border-color: #b6a8e8; color: #4b3d8f; }
         .face-close {
-            border: 0;
-            border-radius: 6px;
-            padding: 4px 9px;
-            background: #f1f1f1;
-            color: #555;
-            font-size: 12px;
-            cursor: pointer;
+            border: 0; border-radius: 6px; padding: 4px 9px;
+            background: #f1f1f1; color: #555; font-size: 12px; cursor: pointer;
         }
 
-        .face-original {
+        /* 三栏 */
+        .face-cols {
+            flex: 1 1 auto;
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 12px;
+            min-height: 0;
+        }
+
+        .face-col {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            min-height: 0;
+            padding: 10px;
+            border: 1px solid #eceaf2;
+            border-radius: 12px;
+            background: #fcfcfe;
+        }
+
+        .face-col-head {
             flex: none;
-            height: 150px;
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            font-size: 12px;
+            font-weight: 600;
+            color: #7a5cd6;
+        }
+        .face-col-head span { color: #aaa; font-size: 11px; font-weight: 400; }
+
+        .face-shot {
+            position: relative;
+            flex: 0 0 auto;
+            height: 215px;
             display: flex;
             align-items: center;
             justify-content: center;
             overflow: hidden;
-            border: 1px solid #eee;
-            border-radius: 10px;
-            background: #fafafa;
-        }
-
-        .face-original img { max-width: 100%; max-height: 100%; object-fit: contain; }
-        .face-empty { color: #bbb; font-size: 12px; }
-
-        .face-view {
-            position: relative;
-            flex: 0 0 auto;
-            height: 300px;
-            min-height: 220px;
-            overflow: hidden;
-            border: 1px solid #eee;
+            border: 1px solid #f0edf7;
             border-radius: 10px;
             background: radial-gradient(circle at 50% 35%, #fbf9ff 0%, #f1eef8 100%);
         }
+        .face-shot img { max-width: 100%; max-height: 100%; object-fit: contain; }
+        .face-shot canvas { display: block; width: 100%; height: 100%; }
 
-        .face-view canvas { display: block; width: 100%; height: 100%; }
+        .face-actions { flex: none; display: flex; gap: 8px; }
+        .face-actions .face-gen { flex: 1 1 auto; }
+        .face-reset {
+            flex: 0 0 auto; border: 1px solid #ddd9e6; background: #fff; color: #6b6878;
+            font-size: 12px; padding: 0 10px; border-radius: 8px; cursor: pointer;
+        }
+        .face-reset:hover { border-color: #b6a8e8; color: #4b3d8f; }
+
+        .face-col-body {
+            flex: 1 1 auto;
+            min-height: 0;
+            overflow-y: auto;
+            padding-top: 6px;
+            border-top: 1px dashed #efecf7;
+            font-size: 12px;
+        }
 
         .face-badge {
             position: absolute;
@@ -284,14 +312,6 @@
 
         .face-status { flex: none; min-height: 16px; color: #666; font-size: 12px; }
         .face-status.err { color: #c0392b; }
-
-        .face-params {
-            flex: 0 1 auto;
-            max-height: 34%;
-            padding-top: 8px;
-            overflow-y: auto;
-            border-top: 1px solid #f0f0f0;
-        }
 
         .face-group-title {
             display: flex;
@@ -837,27 +857,49 @@
 
         loadFreeTalkHistory();
     </script>
-    <aside class="face-panel" id="facePanel" aria-label="3D 面部分析">
+    <aside class="face-panel" id="facePanel" aria-label="2D 美颜与 3D 重建">
         <div class="face-panel-head">
-            <h2>3D 面部分析 · 3DDFA-V3</h2>
-            
-                    <button class="face-set" id="faceServerBtn" type="button">设置</button>
+            <h2>面部分析 · 2D 美颜 + 3D 重建</h2>
+            <button class="face-set" id="faceServerBtn" type="button">设置</button>
             <button class="face-close" id="faceClose" type="button">收起</button>
         </div>
-        <div class="face-original" id="faceOriginal"><span class="face-empty">选择图片后显示原图</span></div>
-        <div class="face-view" id="faceView"><span class="face-badge">3D 预览 · 可拖拽旋转</span><img id="faceHd" alt="" style="display:none;position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#fff;z-index:3"></div>
-        <div class="face-ttbar">
-                            <div class="face-seg" id="faceTexSeg">
-                                <button type="button" data-tex="photo" class="on">真实</button>
-                                <button type="button" data-tex="blend">美颜</button>
-                                <button type="button" data-tex="bfm">理想化</button>
-                            </div>
-                            <button type="button" class="face-gen" id="faceTTBtn">生成 3D</button>
-                        </div>
-        <div class="face-status" id="faceStatus"></div>
-        <div class="face-params" id="faceParams">
-            <div class="face-empty-hint">选择图片后自动重建<br>这里会列出 62 维可拖动参数</div>
+
+        <div class="face-cols">
+            <div class="face-col">
+                <div class="face-col-head">① 原图 <span>只读</span></div>
+                <div class="face-shot" id="shotOrig"><span class="face-empty">选择图片后显示原图</span></div>
+                <div class="face-actions"></div>
+                <div class="face-col-body" id="paramOrig">
+                    <div class="face-empty-hint">原图不做参数调整</div>
+                </div>
+            </div>
+
+            <div class="face-col">
+                <div class="face-col-head">② 2D 修复 <span>图像级</span></div>
+                <div class="face-shot" id="shotRetouch"><span class="face-empty">点「应用 2D 修复」生成</span></div>
+                <div class="face-actions">
+                    <button type="button" class="face-gen" id="btnRetouch">应用 2D 修复</button>
+                    <button type="button" class="face-reset" id="btnResetRetouch">还原</button>
+                </div>
+                <div class="face-col-body" id="paramSkin"></div>
+            </div>
+
+            <div class="face-col">
+                <div class="face-col-head">③ 3D 重建 <span>按第 2 栏出图</span></div>
+                <div class="face-shot" id="faceView">
+                    <span class="face-badge">3D 预览 · 可拖拽旋转</span>
+                    <img id="faceHd" alt="" style="display:none;position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#fff;z-index:3">
+                </div>
+                <div class="face-actions">
+                    <button type="button" class="face-gen" id="btn3d">生成 3D</button>
+                </div>
+                <div class="face-col-body" id="param3d">
+                    <div class="face-empty-hint">点「生成 3D」后<br>这里出现骨架参数</div>
+                </div>
+            </div>
         </div>
+
+        <div class="face-status" id="faceStatus"></div>
     </aside>
 
     <script>
@@ -904,9 +946,11 @@
             }
             // ---------- 全局状态 ----------
             var statusEl = document.getElementById('faceStatus');
-            var origEl = document.getElementById('faceOriginal');
+            var elOrig = document.getElementById('shotOrig');
+            var elRet = document.getElementById('shotRetouch');
             var viewEl = document.getElementById('faceView');
-            var paramsEl = document.getElementById('faceParams');
+            var paramsSkin = document.getElementById('paramSkin');
+            var params3d = document.getElementById('param3d');
             var toggleBtn = document.getElementById('faceToggleButton');
             var closeBtn = document.getElementById('faceClose');
 
@@ -1002,17 +1046,18 @@
         ];
 
         function buildSkinPanel() {
+            paramsSkin.innerHTML = '';
             var head = document.createElement('div');
             head.className = 'face-group-title';
-            head.textContent = '皮肤（图像）';
+            head.textContent = '皮肤 / 去皱（2D）';
             head.style.cursor = 'pointer';
             head.title = '点击展开 / 收起';
             var body = document.createElement('div');
             head.addEventListener('click', function () {
                 body.style.display = body.style.display === 'none' ? 'block' : 'none';
             });
-            paramsEl.appendChild(head);
-            paramsEl.appendChild(body);
+            paramsSkin.appendChild(head);
+            paramsSkin.appendChild(body);
             var lastGroup = null;
             SKIN_DEFS.forEach(function (d) {
                 if (d.group && d.group !== lastGroup) {
@@ -1046,42 +1091,33 @@
             });
         }
 
-        var texMode = 'photo';
         var ttDirty = false;
 
-        (function bindTexBar() {
-            var seg = document.getElementById('faceTexSeg');
-            var gen = document.getElementById('faceTTBtn');
-            if (seg) {
-                seg.addEventListener('click', function (ev) {
-                    var b = ev.target.closest ? ev.target.closest('button[data-tex]') : null;
-                    if (!b) return;
-                    texMode = b.getAttribute('data-tex');
-                    Array.prototype.forEach.call(seg.querySelectorAll('button'), function (x) {
-                        x.classList.toggle('on', x === b);
-                    });
-                    ttDirty = true;
-                    setStatus('皮肤来源：' + b.textContent + ' · 点「生成 3D」重渲', false);
-                });
-            }
-            if (gen) gen.addEventListener('click', function () { renderTurntable(); });
+        (function bindActions() {
+            var b1 = document.getElementById('btnRetouch');
+            var b2 = document.getElementById('btnResetRetouch');
+            var b3 = document.getElementById('btn3d');
+            if (b1) b1.addEventListener('click', function () { applyRetouch(); });
+            if (b2) b2.addEventListener('click', function () { resetRetouch(); });
+            if (b3) b3.addEventListener('click', function () { renderTurntable(); });
         })();
 
         function renderTurntable() {
             if (!lastImage) { setStatus('请先选择图片', true); return; }
             setStatus('转台渲染中…（先出中心帧，其余逐帧到达）', false);
-            var btn = document.getElementById('faceTTBtn');
+            var btn = document.getElementById('btn3d');
             if (btn) btn.disabled = true;
             ttBusy = true;
             var t0 = Date.now(), shown = false, meta = null, got = 0;
             faceFetch('/api/turntable', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ image: (retouchedImage || lastImage), res: 1000, subdiv: 2, yaw_frames: 9, pitch_frames: 5, stream: (/[?&]nostream=1/.test(location.search) ? 0 : 1), texture: texMode, params: (params && params.length === 257) ? params : undefined, skin: (retouchedImage ? {} : skinState) })
+                body: JSON.stringify({ image: (retouchedImage || lastImage), res: 1000, subdiv: 2, yaw_frames: 9, pitch_frames: 5, stream: (/[?&]nostream=1/.test(location.search) ? 0 : 1), texture: 'photo', params: (params && params.length === 257) ? params : undefined, skin: (retouchedImage ? {} : skinState) })
             })
                 .then(function (resp) {
                     if (!resp.ok) throw new Error('HTTP ' + resp.status);
-                    if (!resp.body || !resp.body.getReader) {
+                    var ct = (resp.headers && resp.headers.get && resp.headers.get('content-type')) || '';
+                    if (ct.indexOf('ndjson') < 0 || !resp.body || !resp.body.getReader) {
                         return resp.json().then(function (r) {
                             if (!r.ok || !r.images) throw new Error(r.error || '转台渲染失败');
                             ttFrames = r.images.map(function (b) { return 'data:image/webp;base64,' + b; });
@@ -1146,8 +1182,7 @@
             }
 
             function buildSliders(list, groups) {
-                paramsEl.innerHTML = '';
-                buildSkinPanel();
+                params3d.innerHTML = '';
                 groups.forEach(function (group) {
                     var head = document.createElement('div');
                     head.className = 'face-group-title';
@@ -1157,7 +1192,7 @@
                     head.appendChild(count);
                     head.style.cursor = 'pointer';
                     head.title = '点击展开 / 收起';
-                    paramsEl.appendChild(head);
+                    params3d.appendChild(head);
 
                     // 257 维全部开放，默认只展开较短的三组
                     var bodyWrap = document.createElement('div');
@@ -1166,7 +1201,7 @@
                     head.addEventListener('click', function () {
                         bodyWrap.style.display = bodyWrap.style.display === 'none' ? 'block' : 'none';
                     });
-                    paramsEl.appendChild(bodyWrap);
+                    params3d.appendChild(bodyWrap);
 
                     for (var k = 0; k < group.count; k++) {
                         (function (index, group, k) {
@@ -1188,7 +1223,7 @@
                             input.addEventListener('input', function () {
                                 params[index] = parseFloat(input.value);
                                 out.textContent = Number(input.value).toFixed(2);
-                                scheduleApply();
+                                schedule3d();
                             });
                             row.appendChild(label);
                             row.appendChild(input);
@@ -1199,19 +1234,17 @@
                 });
             }
 
-            function scheduleApply() {
+            function afterEdit(msg) {
+                ttDirty = true;
                 clearTimeout(ttTimer);
                 ttTimer = setTimeout(function () {
-                    ttDirty = true;
                     if (!lastImage) return;
-                    if (hasRetouch()) {
-                        applyRetouch();
-                    } else if (!ttBusy) {
-                        resetRetouch();
-                        setStatus('参数已修改 · 点「生成 3D」查看效果', false);
-                    }
-                }, 600);
+                    setStatus(msg, false);
+                }, 300);
             }
+
+            function scheduleApply() { afterEdit('2D 参数已改 · 点「应用 2D 修复」生效'); }
+            function schedule3d() { afterEdit('3D 骨架参数已改 · 点「生成 3D」重渲'); }
 
             function hasRetouch() {
                 var ks = ['smooth', 'even', 'whiten'].concat(SKIN_PARTS.map(function (p) { return 'wrinkle_' + p; }));
@@ -1221,30 +1254,45 @@
                 return false;
             }
 
-            function showOrig(src, tip) {
-                if (!origEl) return;
-                origEl.innerHTML = '';
+            function setShot(el, src, tip) {
+                if (!el) return;
+                el.innerHTML = '';
+                if (!src) {
+                    var sp = document.createElement('span');
+                    sp.className = 'face-empty';
+                    sp.textContent = tip || '';
+                    el.appendChild(sp);
+                    return;
+                }
                 var im = new Image();
                 im.src = src;
-                im.alt = tip || '图片';
-                origEl.appendChild(im);
+                im.alt = tip || '';
+                el.appendChild(im);
             }
 
             function resetRetouch() {
+                retouchSeq++;
                 retouchedImage = null;
-                if (lastImage) showOrig(lastImage, '用户原图');
+                setShot(elRet, null, '点「应用 2D 修复」生成');
+                setStatus('已还原第 2 栏', false);
             }
 
             var retouchSeq = 0;
             function applyRetouch() {
-                if (!lastImage) return;
+                if (!lastImage) { setStatus('请先选择图片', true); return; }
                 var masks = {};
                 SKIN_PARTS.forEach(function (p) {
                     var v = skinState['wrinkle_' + p] || 0;
                     if (v > 0.001) masks[p] = v;
                 });
-                var seq = ++retouchSeq;
-                setStatus('皮肤处理中…', false);
+                if (!hasRetouch()) {
+                    setStatus('2D 参数全是 0 · 先拖几个滑条（或点磨皮）', true);
+                    return;
+                }
+                var seq = ++retouchSeq, btn = document.getElementById('btnRetouch');
+                if (btn) btn.disabled = true;
+                var np = Object.keys(masks).length;
+                setStatus('2D 修复中…（' + (np ? np + ' 个去皱部位' : '仅磨皮/美白') + '）', false);
                 faceFetch('/api/retouch', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -1256,12 +1304,16 @@
                     })
                 }).then(function (r) { return r.json(); }).then(function (j) {
                     if (seq !== retouchSeq) return;
-                    if (!j.ok) { setStatus('皮肤处理失败：' + (j.error || '未知'), true); return; }
+                    if (!j.ok) { setStatus('2D 修复失败：' + (j.error || '未知'), true); return; }
                     retouchedImage = j.image;
-                    showOrig(j.image, '美化后预览');
-                    setStatus('皮肤已更新（' + j.ms + ' ms）· 点「生成 3D」看 3D 效果', false);
+                    setShot(elRet, j.image, '2D 修复结果');
+                    var px = (j.info && j.info.mask_px) ? (' · mask ' + j.info.mask_px + ' px') : '';
+                    setStatus('2D 修复完成（' + j.ms + ' ms' + px + '）· 点「生成 3D」', false);
                 }).catch(function (e) {
-                    setStatus('皮肤处理失败：' + e.message, true);
+                    setStatus('2D 修复失败：' + e.message, true);
+                }).then(function () {
+                    var b = document.getElementById('btnRetouch');
+                    if (b) b.disabled = false;
                 });
             }
 
@@ -1270,21 +1322,23 @@
                 lastImage = dataUrl;
                 retouchedImage = null;
                 openPanel();
-                origEl.innerHTML = '';
-                var img = new Image();
-                img.src = dataUrl;
-                img.alt = '用户原图';
-                origEl.appendChild(img);
+                setShot(elOrig, dataUrl, '用户原图');
+                setShot(elRet, null, '点「应用 2D 修复」生成');
+                ttFrames = [];
+                if (viewEl) viewEl.classList.remove('has-hd');
+                var hd = document.getElementById('faceHd');
+                if (hd) { hd.src = ''; hd.style.display = 'none'; }
                 params = null;
-                paramsEl.innerHTML = '';
+                params3d.innerHTML = '<div class="face-empty-hint">点「生成 3D」后<br>这里出现骨架参数</div>';
                 buildSkinPanel();
                 ttDirty = true;
-                setStatus('已选图 · 点「生成 3D」开始重建（约 10 秒）', false);
+                setStatus('已选图 · 左栏原图、中栏 2D、右栏 3D', false);
                 if (/[?&]rtdemo=1/.test(location.search)) {
                     setTimeout(function () {
                         skinState.wrinkle_forehead_low = 0.9;
                         skinState.wrinkle_nasolabial_left = 0.7;
                         skinState.smooth = 0.4;
+                        buildSkinPanel();
                         applyRetouch();
                     }, 800);
                 }
