@@ -1013,27 +1013,64 @@
 
         function renderTurntable() {
             if (!lastImage) { setStatus('请先选择图片', true); return; }
-            setStatus('转台渲染中…（约 13 秒）', false);
+            setStatus('转台渲染中…（先出中心帧，其余逐帧到达）', false);
             var btn = document.getElementById('faceTTBtn');
             if (btn) btn.disabled = true;
+            var t0 = Date.now(), shown = false, meta = null, got = 0;
             faceFetch('/api/turntable', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ image: lastImage, res: 1000, subdiv: 2, yaw_frames: 9, pitch_frames: 5, params: (params && params.length === 257) ? params : undefined, skin: skinState })
+                body: JSON.stringify({ image: lastImage, res: 1000, subdiv: 2, yaw_frames: 9, pitch_frames: 5, stream: 1, params: (params && params.length === 257) ? params : undefined, skin: skinState })
             })
-                .then(function (resp) { return resp.json(); })
-                .then(function (r) {
-                    if (!r.ok || !r.images || !r.images.length) throw new Error(r.error || '转台渲染失败');
-                    ttFrames = r.images.map(function (b) { return 'data:image/webp;base64,' + b; });
-                    ttYawN = r.yaw_frames;
-                if (r.params && !params) {
-                    params = r.params.slice();
-                    buildSliders(params, r.groups);
-                }
-                    ttPitchN = r.pitch_frames;
-                    showTT(Math.floor(ttYawN / 2), Math.floor(ttPitchN / 2));
-                    bindTTDrag();
-                    setStatus('转台就绪 · ' + ttYawN + '×' + ttPitchN + ' 帧 · 拖动旋转 · ' + r.ms + ' ms', false);
+                .then(function (resp) {
+                    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+                    if (!resp.body || !resp.body.getReader) {
+                        return resp.json().then(function (r) {
+                            if (!r.ok || !r.images) throw new Error(r.error || '转台渲染失败');
+                            ttFrames = r.images.map(function (b) { return 'data:image/webp;base64,' + b; });
+                            ttYawN = r.yaw_frames; ttPitchN = r.pitch_frames;
+                            if (r.params && !params) { params = r.params.slice(); buildSliders(params, r.groups); }
+                            showTT(Math.floor(ttYawN / 2), Math.floor(ttPitchN / 2));
+                            bindTTDrag();
+                            setStatus('转台就绪 · ' + ttYawN + '×' + ttPitchN + ' 帧 · 拖动旋转 · ' + r.ms + ' ms', false);
+                        });
+                    }
+                    var reader = resp.body.getReader(), dec = new TextDecoder(), buf = '';
+                    function pump() {
+                        return reader.read().then(function (chunk) {
+                            if (chunk.done) return;
+                            buf += dec.decode(chunk.value, { stream: true });
+                            var idx;
+                            while ((idx = buf.indexOf('\n')) >= 0) {
+                                var line = buf.slice(0, idx); buf = buf.slice(idx + 1);
+                                if (!line) continue;
+                                var msg;
+                                try { msg = JSON.parse(line); } catch (e) { continue; }
+                                if (msg.error) { setStatus('转台失败：' + msg.error, true); return; }
+                                if (msg.meta) {
+                                    meta = msg.meta;
+                                    ttYawN = meta.yaw_frames; ttPitchN = meta.pitch_frames;
+                                    ttFrames = new Array(ttYawN * ttPitchN);
+                                    if (meta.params && !params) { params = meta.params.slice(); buildSliders(params, meta.groups); }
+                                    return pump();
+                                }
+                                if (typeof msg.i === 'number') {
+                                    ttFrames[msg.i] = 'data:image/webp;base64,' + msg.img;
+                                    got++;
+                                    if (!shown) {
+                                        shown = true;
+                                        var cy = Math.floor(ttYawN / 2), cp = Math.floor(ttPitchN / 2);
+                                        showTT(cy, cp); bindTTDrag();
+                                        setStatus('中心帧已出（' + ((Date.now() - t0) / 1000).toFixed(1) + 's）· 其余加载中 ' + got + '/' + (ttYawN * ttPitchN), false);
+                                    } else if (got === ttYawN * ttPitchN) {
+                                        setStatus('转台就绪 · ' + ttYawN + '×' + ttPitchN + ' 帧 · 拖动旋转 · ' + ((Date.now() - t0) / 1000).toFixed(1) + 's', false);
+                                    }
+                                }
+                            }
+                            return pump();
+                        });
+                    }
+                    return pump();
                 })
                 .catch(function (e) { setStatus('转台失败：' + e.message, true); })
                 .then(function () { ttBusy = false; });

@@ -85,7 +85,7 @@ torch.load = _torch_load_compat
 
 os.environ.setdefault("RENDERER", "cpu")
 
-from flask import Flask, Response, jsonify, request  # noqa: E402
+from flask import Flask, Response, jsonify, request, stream_with_context  # noqa: E402
 
 from face_box import face_box  # noqa: E402
 from model.recon import face_model, bilinear_interpolate  # noqa: E402
@@ -342,7 +342,7 @@ def apply_skin(bgr, skin, ldm=None):
         sg = float(np.clip(out.shape[1] / 400.0, 3.0, 7.5))
         g2 = cv2.cvtColor(out, cv2.COLOR_BGR2GRAY).astype(np.float32)
         low2 = cv2.GaussianBlur(g2, (0, 0), sg)
-        gro = cv2.dilate(((low2 - g2) > 5.0).astype(np.uint8),
+        gro = cv2.dilate(((low2 - g2) > 3.0).astype(np.uint8),
                          np.ones((3, 3), np.uint8)) > 0
         hsv2 = cv2.cvtColor(out, cv2.COLOR_BGR2HSV)
         sk2 = cv2.dilate(((((hsv2[..., 0] < 25) | (hsv2[..., 0] > 160))
@@ -351,17 +351,18 @@ def apply_skin(bgr, skin, ldm=None):
         todo2 = gro & sk2 & (wmap2 > 0.2)
         if todo2.any():
             f2 = out.astype(np.float32)
-            done2 = np.zeros_like(todo2)
-            for st in range(2, 27, 2):
-                for si in (1, -1):
-                    of = si * st
-                    src2 = np.roll(f2, of, axis=0)
-                    ok2 = np.roll(~todo2, of, axis=0)
-                    tk = todo2 & ~done2 & ok2
-                    if tk.any():
-                        a2 = wmap2[tk][..., None]
-                        f2[tk] = f2[tk] * (1 - a2) + src2[tk] * a2
-                        done2 |= tk
+            for _round in range(2):
+                done2 = np.zeros_like(todo2)
+                for st in range(2, 35, 2):
+                    for si in (1, -1):
+                        of = si * st
+                        src2 = np.roll(f2, of, axis=0)
+                        ok2 = np.roll(~todo2, of, axis=0)
+                        tk = todo2 & ~done2 & ok2
+                        if tk.any():
+                            a2 = wmap2[tk][..., None]
+                            f2[tk] = f2[tk] * (1 - a2) + src2[tk] * a2
+                            done2 |= tk
             rest2 = todo2 & ~done2
             if rest2.any():
                 lowc2 = cv2.GaussianBlur(f2, (0, 0), sg)
@@ -641,25 +642,39 @@ def _api_turntable():
 
         yaws = np.linspace(-yaw_range, yaw_range, yaw_n)
         pitches = np.linspace(-pitch_range, pitch_range, pitch_n)
-        out = []
-        for p in pitches:
-            for yw in yaws:
-                out.append(_render_frame(verts, tri, colors, res, yw, p, cz))
-        return jsonify(
-            {
-                "ok": True,
-                "ms": int((time.time() - t0) * 1000),
-                "res": res,
-                "yaw_frames": int(yaw_n),
-                "pitch_frames": int(pitch_n),
-                "yaws": [round(float(a), 1) for a in yaws],
-                "pitches": [round(float(a), 1) for a in pitches],
-                "images": out,
-                "verts": int(verts.shape[0]),
-                "params": [float(x) for x in np.asarray(alpha).reshape(-1)],
-                "groups": GROUPS,
-            }
-        )
+        pairs = [(float(yw), float(p)) for p in pitches for yw in yaws]
+        base = int((time.time() - t0) * 1000)
+
+        meta = {
+            "ok": True,
+            "ms": base,
+            "res": res,
+            "yaw_frames": int(yaw_n),
+            "pitch_frames": int(pitch_n),
+            "yaws": [round(float(a), 1) for a in yaws],
+            "pitches": [round(float(a), 1) for a in pitches],
+            "verts": int(verts.shape[0]),
+            "params": [float(x) for x in np.asarray(alpha).reshape(-1)],
+            "groups": GROUPS,
+        }
+
+        if body.get("stream"):
+            center = (int(pitch_n) // 2) * int(yaw_n) + (int(yaw_n) // 2)
+            order = [center] + [i for i in range(len(pairs)) if i != center]
+
+            def gen():
+                yield json.dumps({"meta": meta}, ensure_ascii=False) + "\n"
+                for i in order:
+                    yw, p = pairs[i]
+                    b64 = _render_frame(verts, tri, colors, res, yw, p, cz)
+                    yield json.dumps({"i": i, "img": b64}, ensure_ascii=False) + "\n"
+
+            return Response(stream_with_context(gen()), mimetype="application/x-ndjson")
+
+        meta["images"] = [
+            _render_frame(verts, tri, colors, res, yw, p, cz) for (yw, p) in pairs
+        ]
+        return jsonify(meta)
     except Exception as exc:
         traceback.print_exc()
         return jsonify({"ok": False, "error": str(exc)}), 500
