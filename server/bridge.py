@@ -95,21 +95,20 @@ def _api_turntable():
                 model.input_img = im224
                 if params:
                     raw = np.asarray(params, dtype=np.float32).reshape(-1)
-                    if raw.size == N_ALPHA:                      # 177 维：拼回官方 257 维
-                        alpha = np.zeros(257, np.float32)
-                        alpha[ALPHA177_TO_257] = raw
+                    if raw.size == N_ALPHA:                      # 73 维：以该脸基准为底覆盖
                         base257 = STATE.get("alpha_base")
-                        if base257 is not None:
-                            alpha[144:224] = base257[144:224]    # alb 不对外，沿用同图基准
-                        else:
-                            print("[tt] 警告：无 alb 基准，背面颜色将偏平均肤色", flush=True)
+                        if base257 is None:                      # 首次就直接给 alpha：先补一次基准
+                            base257 = model.net_recon(im224)[0].detach().cpu().numpy()
+                            STATE["alpha_base"] = np.array(base257, copy=True)
+                        alpha = np.array(base257, np.float32, copy=True)
+                        alpha[ALPHA73_TO_257] = raw               # 只动暴露的 73 位，其余保持原值
                     elif raw.size >= 257:                        # 257 维：直接透传（兼容）
                         alpha = raw[:257]
                     else:
-                        return jsonify({"ok": False, "error": "alpha 必须是 177 维"}), 400
+                        return jsonify({"ok": False, "error": "alpha 必须是 73 维"}), 400
                 else:
                     alpha = model.net_recon(im224)[0].detach().cpu().numpy()
-                    STATE["alpha_base"] = np.array(alpha, copy=True)   # 供后续 177 维请求补 alb
+                    STATE["alpha_base"] = np.array(alpha, copy=True)   # 作为后续 73 维请求的底
             verts = alpha_to_verts(alpha, model).astype(np.float32)
             tri = STATE["tri"].astype(np.int64)
             ori_t = torch.from_numpy(np.asarray(ori, dtype=np.float32)).to(
@@ -171,7 +170,7 @@ def _api_turntable():
             "yaws": [round(float(a), 1) for a in yaws],
             "pitches": [round(float(a), 1) for a in pitches],
             "verts": int(verts.shape[0]),
-            "alpha": [float(x) for x in np.asarray(alpha).reshape(-1)[ALPHA177_TO_257]],
+            "alpha": [float(x) for x in np.asarray(alpha).reshape(-1)[ALPHA73_TO_257]],
             "groups": GROUPS,
         }
 

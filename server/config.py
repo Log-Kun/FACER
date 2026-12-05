@@ -100,34 +100,33 @@ import retouch as rt  # noqa: E402  局部修复（LaMa）
 from model.recon import face_model, bilinear_interpolate  # noqa: E402
 
 # ---------------------------------------------------------------- 参数布局
-# 官方 3DDFA-V3 的 alpha 是 257 维：id 80 / exp 64 / alb 80 / angle 3 / sh 27 / trans 3。
-# 其中 alb[144:224] 只在背面顶点（原图采不到色的地方）作为 PCA 兜底起作用，正面全部由
-# 原图投影采样覆盖，改它看不出任何变化。所以对外标准砍掉这 80 维、只暴露 177 维：
-#   id 0:80 / exp 80:144 / angle 144:147 / sh 147:174 / trans 174:177
-# 服务端用 ALPHA177_TO_257 还原成官方排列，alb 段由 STATE["alb_base"] 补齐。
-ID_IDX = list(range(0, 80))
-EXP_IDX = list(range(80, 144))
+# 官方 3DDFA-V3 的 alpha 是 257 维。实测（docs/PARAMETERS.md 第 3 节）：
+#   id[0:20]   有效        id[20:60] 只能微调   id[60:80] 数值噪声
+#   exp[0:20]  有效        exp[20:64] 基本无响应
+#   alb[0:80]  正面完全无效（颜色来自原图采样），只影响背面兜底
+# 所以对外只暴露 73 个有效维度：
+#   id 0:20 / exp 20:40 / angle 40:43 / sh 43:70 / trans 70:73
+# 拼装时以「这张脸的完整 257 维基准」为底、覆盖这 73 位，未暴露的维度保持原值，
+# 这样砍维度不会让人脸失真。
+ID_IDX = list(range(0, 20))
+EXP_IDX = list(range(80, 100))
 ALB_IDX = list(range(144, 224))
 ANGLE_IDX = [224, 225, 226]
 SH_IDX = list(range(227, 254))
 TRANS_IDX = [254, 255, 256]
 
-# 177 维（对外）→ 257 维（官方）的下标映射
-ALPHA177_TO_257 = ID_IDX + EXP_IDX + ANGLE_IDX + SH_IDX + TRANS_IDX
-assert len(ALPHA177_TO_257) == 177, len(ALPHA177_TO_257)
-N_ALPHA = 177
+# 73 维（对外）→ 257 维（官方）的下标映射
+ALPHA73_TO_257 = ID_IDX + EXP_IDX + ANGLE_IDX + SH_IDX + TRANS_IDX
+assert len(ALPHA73_TO_257) == 73, len(ALPHA73_TO_257)
+N_ALPHA = 73
 
 GROUPS = [
-    # start 是 177 维坐标（alb 段已移除），与上面 ALPHA177_TO_257 的分段一致。
-    # range = 滑条默认 ± 幅度；range_head 用于前 head 维（主成分方差大，可拖更远）
-    # 边界取自 docs/PARAMETERS.md「推荐的参数边界」
-    {"key": "id", "label": "身份 / 脸型 (shape)", "start": 0, "count": 80,
-     "range": 2.9, "range_head": 4.3, "head": 20},
-    {"key": "exp", "label": "表情 (expression)", "start": 80, "count": 64,
-     "range": 1.5, "range_head": 3.0, "head": 20},
-    {"key": "angle", "label": "姿态 pitch / yaw / roll (pose, 弧度)", "start": 144, "count": 3, "range": 0.5},
-    {"key": "sh", "label": "光照 (spherical harmonics)", "start": 147, "count": 27, "range": 0.6},
-    {"key": "trans", "label": "平移 X / Y / Z (translation)", "start": 174, "count": 3, "range": 0.5},
+    # start 是 73 维坐标，与 ALPHA73_TO_257 的分段一致。只剩有效维度，range 统一按 3σ
+    {"key": "id", "label": "身份 / 脸型 (shape)", "start": 0, "count": 20, "range": 4.3},
+    {"key": "exp", "label": "表情 (expression)", "start": 20, "count": 20, "range": 3.0},
+    {"key": "angle", "label": "姿态 pitch / yaw / roll (pose, 弧度)", "start": 40, "count": 3, "range": 0.5},
+    {"key": "sh", "label": "光照 (spherical harmonics)", "start": 43, "count": 27, "range": 0.6},
+    {"key": "trans", "label": "平移 X / Y / Z (translation)", "start": 70, "count": 3, "range": 0.5},
 ]
 
 

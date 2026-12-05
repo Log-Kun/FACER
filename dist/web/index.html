@@ -1129,7 +1129,7 @@
             faceFetch('/api/turntable', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ image: (retouchedImage || lastImage), res: 1000, subdiv: 2, yaw_frames: 9, pitch_frames: 5, stream: (/[?&]nostream=1/.test(location.search) ? 0 : 1), texture: 'photo', alpha: (params && params.length === 177) ? params : undefined, skin: (retouchedImage ? {} : skinState) })
+                body: JSON.stringify({ image: (retouchedImage || lastImage), res: 1000, subdiv: 2, yaw_frames: 9, pitch_frames: 5, stream: (/[?&]nostream=1/.test(location.search) ? 0 : 1), texture: 'photo', alpha: (params && params.length === 73) ? params : undefined, skin: (retouchedImage ? {} : skinState) })
             })
                 .then(function (resp) {
                     if (!resp.ok) throw new Error('HTTP ' + resp.status);
