@@ -245,7 +245,7 @@ def _region_masks(h, w, ldm):
 
     return {
         # 抬头纹：眉上方一条横带
-        "forehead": ell(cx, brow_y - 0.055 * fh, 0.40 * fw, 0.070 * fh),
+        "forehead": ell(cx, brow_y - 0.105 * fh, 0.42 * fw, 0.110 * fh),
         # 川字纹：两眉之间
         "glabella": ell(cx, brow_y - 0.020 * fh, 0.09 * fw, 0.040 * fh),
         # 鱼尾纹：左右眼外角向外
@@ -346,7 +346,7 @@ def apply_skin(bgr, skin, ldm=None):
                          np.ones((3, 3), np.uint8)) > 0
         hsv2 = cv2.cvtColor(out, cv2.COLOR_BGR2HSV)
         sk2 = cv2.dilate(((((hsv2[..., 0] < 25) | (hsv2[..., 0] > 160))
-                           & (hsv2[..., 1] > 25) & (hsv2[..., 2] > 60)).astype(np.uint8)),
+                           & (hsv2[..., 1] > 12) & (hsv2[..., 2] > 50)).astype(np.uint8)),
                          np.ones((9, 9), np.uint8)) > 0
         todo2 = gro & sk2 & (wmap2 > 0.2)
         if todo2.any():
