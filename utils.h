@@ -4,10 +4,10 @@
 #include <stdio.h>    // FILE, size_t
 #include "third_party/cJSON/cJSON.h"    // cJSON
 
-#define CBIN_DATA_DIR "C:\\FACER_data\\"
+#define FACER_DATA_DIR "C:\\FACER_data\\"
 
-// 编译期拼接：DATA_FILE("watch_history.json") → "C:\\CBIN_data\\watch_history.json"
-#define DATA_FILE(name) CBIN_DATA_DIR name
+// 编译期拼接：DATA_FILE("watch_history.json") → "C:\\FACER_data\\watch_history.json"
+#define DATA_FILE(name) FACER_DATA_DIR name
 
 
 typedef struct stream {

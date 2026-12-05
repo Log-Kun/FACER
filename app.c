@@ -357,7 +357,7 @@ int main(void) {
         SetConsoleCP(CP_UTF8);
     #endif
 
-    _mkdir(CBIN_DATA_DIR);
+    _mkdir(FACER_DATA_DIR);
 
     if (!load_or_create_session_id(DATA_FILE("SID.txt"))) {
         fprintf(stderr, "启动失败：无法初始化工作流会话 ID\n");
