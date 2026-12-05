@@ -2,6 +2,17 @@
 
 > 对外标准：**177 维 `alpha` + `skin` 对象**。服务端内部还原成官方 257 维，调用方不用管。
 
+## 0. 交给 agent 的全部数据
+
+| 类别 | 维度 | 说明 |
+|---|---|---|
+| `image` | 1 张 | 原始图或 2D 修复图，W×H×3 |
+| `alpha` | **177** | 3D 骨架（脸型/表情/姿态/光照/平移） |
+| `skin` | **16** | 2D 美化（3 基础 + 13 分区去皱） |
+| **合计** | **193 个标量 + 1 张图** | |
+
+177 维里视觉效果明确的约 **73 维**（`id` 前 20 + `exp` 前 20 + `angle` 3 + `sh` 27 + `trans` 3），其余是微调或噪声。agent 只需要在这 73 维里动手，`skin` 16 个全有效。
+
 ## 1. 分段（177 维，0 = 平均脸）
 
 | 段 | 下标 | 维数 | 含义 | 单位 | 建议边界 |
@@ -52,7 +63,12 @@ Content-Type: application/json
 { "image": "...", "skin": { "smooth": 0.5, "whiten": 0.3, "wrinkle_forehead": 0.6 } }
 ```
 
-`skin` 九个 0–1 参数：`smooth` 磨皮 / `even` 肤色均匀 / `whiten` 提亮美白 / `wrinkle_forehead` 抬头纹 / `wrinkle_glabella` 川字 / `wrinkle_crow` 鱼尾 / `wrinkle_nasolabial` 法令 / `wrinkle_marionette` 嘴角 / `wrinkle` 全脸去皱。
+`skin` 共 **16** 个 0–1 参数：
+
+| 组 | 键 |
+|---|---|
+| 基础（3） | `smooth` 磨皮 / `even` 肤色均匀 / `whiten` 提亮美白 |
+| 去皱（13） | `wrinkle_forehead_up` 额头上 / `wrinkle_forehead_mid` 额头中 / `wrinkle_forehead_low` 额头下 / `wrinkle_glabella_left` `_right` 川字 / `wrinkle_crow_left` `_right` 鱼尾 / `wrinkle_under_eye_left` `_right` 泪沟 / `wrinkle_nasolabial_left` `_right` 法令 / `wrinkle_marionette_left` `_right` 嘴角 |
 
 去皱走 LaMa 掩码重绘；磨皮/均匀/美白走保边滤波。全部乘肤色掩码，不动眼睛、嘴唇、背景。
 
