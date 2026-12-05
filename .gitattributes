@@ -2,3 +2,13 @@
 *.a binary
 *.ico binary
 *.pem binary
+
+# 文本文件：仓库内统一 LF。WSL 里通过 /mnt/d 直接执行 server/*.sh，
+# 若被 checkout 成 CRLF 会报 "bad interpreter: /bin/bash^M"。
+* text=auto
+*.sh text eol=lf
+*.py text eol=lf
+*.c text eol=lf
+*.h text eol=lf
+*.md text eol=lf
+*.bat text eol=crlf
