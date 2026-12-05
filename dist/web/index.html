@@ -269,7 +269,7 @@
         .face-shot {
             position: relative;
             flex: 0 0 auto;
-            height: 215px;
+            height: clamp(240px, 44vh, 470px);
             display: flex;
             align-items: center;
             justify-content: center;
@@ -278,7 +278,8 @@
             border-radius: 10px;
             background: radial-gradient(circle at 50% 35%, #fbf9ff 0%, #f1eef8 100%);
         }
-        .face-shot img { max-width: 100%; max-height: 100%; object-fit: contain; }
+        .face-shot img { max-width: 100%; max-height: 100%; object-fit: contain; transition: transform .12s ease; }
+        .face-shot.can-zoom { cursor: zoom-in; }
         .face-shot canvas { display: block; width: 100%; height: 100%; }
 
         .face-actions { flex: none; display: flex; gap: 8px; }
@@ -413,7 +414,7 @@
             <button class="chat-image-button" id="freeTalkImageButton" type="button">添加图片</button>
             <input id="freeTalkImageInput" type="file" accept="image/*" hidden>
             <button class="chat-image-upload" id="freeTalkImageUpload" type="button" disabled>上传图片</button>
-            <button class="chat-image-button" id="faceToggleButton" type="button" disabled>3D 分析</button>
+            <button class="chat-image-button" id="faceToggleButton" type="button" disabled>分析</button>
             <div class="chat-image-preview" id="freeTalkImagePreview" hidden>
                 <img id="freeTalkImageThumbnail" alt="待发送图片预览">
                 <span class="chat-image-name" id="freeTalkImageName"></span>
@@ -1181,9 +1182,12 @@
                 return '光照 ' + (k + 1);
             }
 
+            var KEEP_GROUPS = { id: 1, exp: 1, angle: 1, trans: 1 };
+
             function buildSliders(list, groups) {
                 params3d.innerHTML = '';
                 groups.forEach(function (group) {
+                    if (!KEEP_GROUPS[group.key]) return;
                     var head = document.createElement('div');
                     head.className = 'face-group-title';
                     head.textContent = group.label;
@@ -1268,6 +1272,25 @@
                 im.src = src;
                 im.alt = tip || '';
                 el.appendChild(im);
+                bindZoom(el, im);
+            }
+
+            function bindZoom(el, im) {
+                if (!el || !im) return;
+                el.classList.add('can-zoom');
+                var sc = 1;
+                el.addEventListener('wheel', function (e) {
+                    e.preventDefault();
+                    sc = Math.min(5, Math.max(1, sc * (e.deltaY < 0 ? 1.12 : 0.89)));
+                    im.style.transformOrigin = 'center center';
+                    im.style.transform = 'scale(' + sc.toFixed(3) + ')';
+                    el.classList.toggle('can-zoom', sc <= 1.001);
+                }, { passive: false });
+                el.addEventListener('dblclick', function () {
+                    sc = 1;
+                    im.style.transform = '';
+                    el.classList.add('can-zoom');
+                });
             }
 
             function resetRetouch() {
