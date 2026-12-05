@@ -1297,7 +1297,7 @@
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
-                        image: lastImage, masks: masks, res: 1000, feather: 13, brighten: 0.04,
+                        image: lastImage, masks: masks, res: 1000, feather: 21, brighten: 0.02,
                         smooth: skinState.smooth || 0,
                         even: skinState.even || 0,
                         whiten: skinState.whiten || 0
@@ -1335,9 +1335,14 @@
                 setStatus('已选图 · 左栏原图、中栏 2D、右栏 3D', false);
                 if (/[?&]rtdemo=1/.test(location.search)) {
                     setTimeout(function () {
-                        skinState.wrinkle_forehead_low = 0.9;
-                        skinState.wrinkle_nasolabial_left = 0.7;
-                        skinState.smooth = 0.4;
+                        if (/[?&]rtmax=1/.test(location.search)) {
+                            SKIN_PARTS.forEach(function (p) { skinState['wrinkle_' + p] = 1.0; });
+                            skinState.smooth = 0.0;
+                        } else {
+                            skinState.wrinkle_forehead_low = 0.9;
+                            skinState.wrinkle_nasolabial_left = 0.7;
+                            skinState.smooth = 0.4;
+                        }
                         buildSkinPanel();
                         applyRetouch();
                     }, 800);
