@@ -324,6 +324,41 @@
             background: #fff;
         }
 
+        .face-ttbar {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin: 8px 0 6px;
+        }
+        .face-seg {
+            display: flex;
+            flex: 1;
+            border: 1px solid #e6e0f2;
+            border-radius: 8px;
+            overflow: hidden;
+        }
+        .face-seg button {
+            flex: 1;
+            padding: 6px 0;
+            font-size: 12px;
+            border: 0;
+            background: #fff;
+            color: #6b5f86;
+            cursor: pointer;
+        }
+        .face-seg button + button { border-left: 1px solid #efeaf8; }
+        .face-seg button.on { background: #7c4dff; color: #fff; }
+        .face-gen {
+            padding: 7px 14px;
+            font-size: 12px;
+            border: 0;
+            border-radius: 8px;
+            background: #7c4dff;
+            color: #fff;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+        .face-gen:disabled { background: #c9bdf0; cursor: default; }
         .face-sub-title {
             font-size: 11px;
             color: #8b7fb0;
@@ -811,6 +846,14 @@
         </div>
         <div class="face-original" id="faceOriginal"><span class="face-empty">选择图片后显示原图</span></div>
         <div class="face-view" id="faceView"><span class="face-badge">3D 预览 · 可拖拽旋转</span><img id="faceHd" alt="" style="display:none;position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#fff;z-index:3"></div>
+        <div class="face-ttbar">
+                            <div class="face-seg" id="faceTexSeg">
+                                <button type="button" data-tex="photo" class="on">真实</button>
+                                <button type="button" data-tex="blend">美颜</button>
+                                <button type="button" data-tex="bfm">理想化</button>
+                            </div>
+                            <button type="button" class="face-gen" id="faceTTBtn">生成 3D</button>
+                        </div>
         <div class="face-status" id="faceStatus"></div>
         <div class="face-params" id="faceParams">
             <div class="face-empty-hint">选择图片后自动重建<br>这里会列出 62 维可拖动参数</div>
@@ -995,6 +1038,27 @@
             });
         }
 
+        var texMode = 'photo';
+        var ttDirty = false;
+
+        (function bindTexBar() {
+            var seg = document.getElementById('faceTexSeg');
+            var gen = document.getElementById('faceTTBtn');
+            if (seg) {
+                seg.addEventListener('click', function (ev) {
+                    var b = ev.target.closest ? ev.target.closest('button[data-tex]') : null;
+                    if (!b) return;
+                    texMode = b.getAttribute('data-tex');
+                    Array.prototype.forEach.call(seg.querySelectorAll('button'), function (x) {
+                        x.classList.toggle('on', x === b);
+                    });
+                    ttDirty = true;
+                    setStatus('皮肤来源：' + b.textContent + ' · 点「生成 3D」重渲', false);
+                });
+            }
+            if (gen) gen.addEventListener('click', function () { renderTurntable(); });
+        })();
+
         function renderTurntable() {
             if (!lastImage) { setStatus('请先选择图片', true); return; }
             setStatus('转台渲染中…（先出中心帧，其余逐帧到达）', false);
@@ -1004,7 +1068,7 @@
             faceFetch('/api/turntable', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ image: lastImage, res: 1000, subdiv: 2, yaw_frames: 9, pitch_frames: 5, stream: 1, params: (params && params.length === 257) ? params : undefined, skin: skinState })
+                body: JSON.stringify({ image: lastImage, res: 1000, subdiv: 2, yaw_frames: 9, pitch_frames: 5, stream: 1, texture: texMode, params: (params && params.length === 257) ? params : undefined, skin: skinState })
             })
                 .then(function (resp) {
                     if (!resp.ok) throw new Error('HTTP ' + resp.status);
@@ -1127,8 +1191,11 @@
                 // 滑条改动：停手 2.5 秒后重渲整组转台
                 clearTimeout(ttTimer);
                 ttTimer = setTimeout(function () {
-                    if (lastImage && !ttBusy) renderTurntable();
-                }, 1000);
+                    ttDirty = true;
+                    if (lastImage && !ttBusy) {
+                        setStatus('参数已修改 · 点「生成 3D」查看效果', false);
+                    }
+                }, 600);
             }
 
 
@@ -1143,7 +1210,8 @@
                 params = null;
                 paramsEl.innerHTML = '';
                 buildSkinPanel();
-                renderTurntable();
+                ttDirty = true;
+                setStatus('已选图 · 点「生成 3D」开始重建（约 10 秒）', false);
             }
 
             window.faceAnalyze = analyzeImage;
@@ -1157,7 +1225,7 @@
                     else setStatus('已连接 · ' + (h.gpu || h.device) +
                     (h.token_required ? (state.token ? ' · 已鉴权' : ' · 缺口令') : ''), false);
                 }).catch(function () {
-                    setStatus('3D 服务未连接，点「设置」填服务器地址', true);
+                    setStatus('3D 服务未就绪 · 点「生成 3D」再试（首次连接可能较慢）', false);
                 });
             }
 
