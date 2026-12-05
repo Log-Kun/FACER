@@ -1233,7 +1233,20 @@
                             input.type = 'range';
                             // 以当前值为中心给一段可拖动区间，避免初始值被夹到边界
                             var base = Number(list[index]);
-                            var span = group.range;
+                            // 形状/表情系数的标准差随主成分序号衰减，跨度跟着给；
+                            // 原来统一 1.2 只够拖动半个标准差，visually 几乎不动。
+                            var span = (group.key === 'id')
+                                ? Math.max(0.9, 2.6 - 0.022 * k)
+                                : (group.key === 'exp')
+                                    ? Math.max(1.0, 2.2 - 0.018 * k)
+                                    : group.range;
+                            input.title = '双击复位';
+                            input.addEventListener('dblclick', function () {
+                                input.value = base;
+                                params[index] = base;
+                                out.textContent = base.toFixed(2);
+                                schedule3d();
+                            });
                             input.min = (base - span).toFixed(4);
                             input.max = (base + span).toFixed(4);
                             input.step = ((2 * span) / 200).toFixed(4);
