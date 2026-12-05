@@ -24,8 +24,10 @@ play_history.txt
 # 本地查阅资料
 test/
 
-# 分发运行包（由 build 产物 + 资源复制而来）
-dist/
+# 分发运行包：exe/pem 是构建产物，不提交
+dist/*
+# 例外：dist/web 是前端唯一源（原 web/ 已废弃删除），必须提交
+!dist/web/
 
 # 编辑器
 .vscode/

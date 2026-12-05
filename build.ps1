@@ -75,9 +75,7 @@ if ($rc -ne 0) {
 Write-Host ''
 Write-Host '[2/2] 同步静态资源到 dist ...'
 Copy-Item 'cacert.pem' 'dist/' -Force -ErrorAction SilentlyContinue
-if (Test-Path 'web') {
-    robocopy 'web' 'dist/web' /E /NFL /NDL /NJH /NJS /nc /ns /np | Out-Null
-}
+# dist\web 是前端的唯一源（原 web\ 已删除），构建不再覆盖它
 
 if (-not (Test-Path 'dist/FACER.exe')) {
     Write-Host '[错误] gcc 返回 0 但没有产出 dist\FACER.exe' -ForegroundColor Red
