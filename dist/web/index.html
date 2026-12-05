@@ -1129,7 +1129,7 @@
             faceFetch('/api/turntable', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ image: (retouchedImage || lastImage), res: 1000, subdiv: 2, yaw_frames: 9, pitch_frames: 5, stream: (/[?&]nostream=1/.test(location.search) ? 0 : 1), texture: 'photo', params: (params && params.length === 257) ? params : undefined, skin: (retouchedImage ? {} : skinState) })
+                body: JSON.stringify({ image: (retouchedImage || lastImage), res: 1000, subdiv: 2, yaw_frames: 9, pitch_frames: 5, stream: (/[?&]nostream=1/.test(location.search) ? 0 : 1), texture: 'photo', alpha: (params && params.length === 177) ? params : undefined, skin: (retouchedImage ? {} : skinState) })
             })
                 .then(function (resp) {
                     if (!resp.ok) throw new Error('HTTP ' + resp.status);
@@ -1139,7 +1139,7 @@
                             if (!r.ok || !r.images) throw new Error(r.error || '转台渲染失败');
                             ttFrames = r.images.map(function (b) { return 'data:image/webp;base64,' + b; });
                             ttYawN = r.yaw_frames; ttPitchN = r.pitch_frames;
-                            if (r.params && !params) { params = r.params.slice(); buildSliders(params, r.groups); }
+                            if (r.alpha && !params) { params = r.alpha.slice(); buildSliders(params, r.groups); }
                             showTT(Math.floor(ttYawN / 2), Math.floor(ttPitchN / 2));
                             bindTTDrag();
                             setStatus('转台就绪 · ' + ttYawN + '×' + ttPitchN + ' 帧 · 拖动旋转 · ' + r.ms + ' ms', false);
@@ -1161,7 +1161,7 @@
                                     meta = msg.meta;
                                     ttYawN = meta.yaw_frames; ttPitchN = meta.pitch_frames;
                                     ttFrames = new Array(ttYawN * ttPitchN);
-                                    if (meta.params && !params) { params = meta.params.slice(); buildSliders(params, meta.groups); }
+                                    if (meta.alpha && !params) { params = meta.alpha.slice(); buildSliders(params, meta.groups); }
                                     return pump();
                                 }
                                 if (typeof msg.i === 'number') {
@@ -1193,12 +1193,16 @@
             function labelFor(group, k) {
                 if (group.key === 'id') return 'ID ' + (k + 1);
                 if (group.key === 'exp') return '表情 ' + (k + 1);
+                if (group.key === 'alb') return 'ALB ' + (k + 1);
+                if (group.key === 'sh') return 'SH ' + (k + 1);
                 if (group.key === 'angle') return ['俯仰', '偏航', '翻滚'][k];
                 if (group.key === 'trans') return ['X', 'Y', 'Z'][k];
-                return '光照 ' + (k + 1);
+                return group.key + ' ' + (k + 1);
             }
 
-            var KEEP_GROUPS = { id: 1, exp: 1, angle: 1, trans: 1 };
+            // UI 只暴露有效维度：alb[144:224] 不影响画面（颜色来自原图逐顶点采样），
+            // 2D 的肤色/去皱走下面的「皮肤（图像）」面板。API 层仍是完整 257 维。
+            var KEEP_GROUPS = { id: 1, exp: 1, angle: 1, sh: 1, trans: 1 };
 
             function buildSliders(list, groups) {
                 params3d.innerHTML = '';
@@ -1233,13 +1237,9 @@
                             input.type = 'range';
                             // 以当前值为中心给一段可拖动区间，避免初始值被夹到边界
                             var base = Number(list[index]);
-                            // 形状/表情系数的标准差随主成分序号衰减，跨度跟着给；
-                            // 原来统一 1.2 只够拖动半个标准差，visually 几乎不动。
-                            var span = (group.key === 'id')
-                                ? Math.max(0.9, 2.6 - 0.022 * k)
-                                : (group.key === 'exp')
-                                    ? Math.max(1.0, 2.2 - 0.018 * k)
-                                    : group.range;
+                            // 幅度由后端 GROUPS 给出：前 head 维用 range_head（方差大可拖更远），
+                            // 其余用 range。边界见 docs/PARAMETERS.md「推荐的参数边界」
+                            var span = (group.range_head && k < group.head) ? group.range_head : group.range;
                             input.title = '双击复位';
                             input.addEventListener('dblclick', function () {
                                 input.value = base;
