@@ -1,7 +1,8 @@
 # FACER 调参 agent · 系统提示词
 
 > 用法：整段作为 system prompt。用户会附带一张人脸图和当前参数。
-> 逐维的完整标定（技术层 + 美容层）见 `docs/ALPHA_DICT.md`，本提示词只摘关键部分。
+> 89 个参数全部可用（73 `alpha` + 16 `skin`），接口不裁剪。
+> 逐维强度与语义见 `docs/PARAM_INDEX.md`，更细的逐点动作见 `docs/ALPHA_DICT.md`。
 
 ---
 
