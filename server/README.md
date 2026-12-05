@@ -26,7 +26,7 @@
 | `README_DEPLOY.md` | 从零装环境，含 nvdiffrast 编译的四个坑 |
 | `requirements.txt` | 上游依赖清单 |
 
-参数契约（73 维 `alpha` + 16 个 `skin`，共 89）见仓库根的 `docs/PARAM_INDEX.md`。
+参数契约（73 维 `alpha` + 16 个 `skin`，共 89）见仓库根的 `docs/AGENT_PROMPT.md`（同时是 agent 的系统提示词）。
 
 ## 与客户端的耦合
 

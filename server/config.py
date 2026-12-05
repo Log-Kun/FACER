@@ -100,7 +100,7 @@ import retouch as rt  # noqa: E402  局部修复（LaMa）
 from model.recon import face_model, bilinear_interpolate  # noqa: E402
 
 # ---------------------------------------------------------------- 参数布局
-# 官方 3DDFA-V3 的 alpha 是 257 维。实测（docs/PARAM_INDEX.md）：
+# 官方 3DDFA-V3 的 alpha 是 257 维。实测（docs/AGENT_PROMPT.md）：
 #   id[0:20]   有效        id[20:60] 只能微调   id[60:80] 数值噪声
 #   exp[0:20]  有效        exp[20:64] 基本无响应
 #   alb[0:80]  正面完全无效（颜色来自原图采样），只影响背面兜底
