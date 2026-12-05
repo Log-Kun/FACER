@@ -1,6 +1,6 @@
 # 3DDFA-V3 参数手册（后端接入用）
 
-> 适用版本：3DDFA-V3（CVPR 2024 Highlight，BFM 基底）+ `facer_bridge.py`
+> 适用版本：3DDFA-V3（CVPR 2024 Highlight，BFM 基底）+ `bridge.py`（WSL `/home/syc/FACER-server/bridge.py`）
 > 数据来源：`assets/face_model.npy` 的 `param_mean`，以及 5 张真实人脸的实测统计（big_high / test2 / examples/1 / examples/2 / demo.jpg）
 
 ## 0. 一句话

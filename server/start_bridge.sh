@@ -4,17 +4,10 @@ set -u
 TOKEN_FILE=/mnt/d/Desktop/FACER/.face_token
 LOG=/tmp/bridge.log
 
-# 服务端实际代码：优先 FACER-server（新版，带 /api/retouch），退回 3DDFA-V3 原始目录
-APP_DIR=''
-for d in /home/syc/FACER-server /home/syc/3DDFA-V3; do
-    for n in bridge.py facer_bridge.py; do
-        if [ -f "$d/$n" ]; then APP_DIR=$d; APP=$n; break 2; fi
-    done
-done
-[ -n "$APP_DIR" ] || { echo "找不到 bridge.py（FACER-server / 3DDFA-V3）"; exit 1; }
-echo "app=$APP_DIR/$APP"
+# 服务端只有一处：WSL 里的 FACER-server/bridge.py（本机即服务器）
+APP_DIR=/home/syc/FACER-server
+APP=bridge.py
 
-pkill -f '[f]acer_bridge' 2>/dev/null
 pkill -f '[b]ridge\.py' 2>/dev/null
 sleep 1
 
@@ -27,12 +20,12 @@ setsid .venv/bin/python "$APP" --host 0.0.0.0 --port 5003 --token "$TOK" \
 
 for i in $(seq 1 30); do
     sleep 2
-    if grep -q 'READY' "$LOG" 2>/dev/null; then break; fi
+    if grep -q '模型就绪\|READY' "$LOG" 2>/dev/null; then break; fi
 done
 
 echo "--- log tail ---"
 tail -4 "$LOG"
 echo "--- process ---"
-pgrep -af 'facer_bridge' | head -2
+pgrep -af 'bridge.py' | head -2
 echo "--- health ---"
 curl -s -m 5 -o /dev/null -w 'local=%{http_code}\n' http://127.0.0.1:5003/api/health
