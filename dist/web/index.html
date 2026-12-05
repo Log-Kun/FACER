@@ -1065,11 +1065,12 @@
             setStatus('转台渲染中…（先出中心帧，其余逐帧到达）', false);
             var btn = document.getElementById('faceTTBtn');
             if (btn) btn.disabled = true;
+            ttBusy = true;
             var t0 = Date.now(), shown = false, meta = null, got = 0;
             faceFetch('/api/turntable', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ image: (retouchedImage || lastImage), res: 1000, subdiv: 2, yaw_frames: 9, pitch_frames: 5, stream: 1, texture: texMode, params: (params && params.length === 257) ? params : undefined, skin: (retouchedImage ? {} : skinState) })
+                body: JSON.stringify({ image: (retouchedImage || lastImage), res: 1000, subdiv: 2, yaw_frames: 9, pitch_frames: 5, stream: (/[?&]nostream=1/.test(location.search) ? 0 : 1), texture: texMode, params: (params && params.length === 257) ? params : undefined, skin: (retouchedImage ? {} : skinState) })
             })
                 .then(function (resp) {
                     if (!resp.ok) throw new Error('HTTP ' + resp.status);
@@ -1122,7 +1123,10 @@
                     return pump();
                 })
                 .catch(function (e) { setStatus('转台失败：' + e.message, true); })
-                .then(function () { ttBusy = false; });
+                .then(function () {
+                    ttBusy = false;
+                    if (btn) btn.disabled = false;
+                });
         }
 
             // ---------- 参数滑条 ----------
@@ -1277,6 +1281,9 @@
                         skinState.smooth = 0.4;
                         applyRetouch();
                     }, 800);
+                }
+                if (/[?&]ttauto=1/.test(location.search)) {
+                    setTimeout(function () { renderTurntable(); }, 2500);
                 }
             }
 
