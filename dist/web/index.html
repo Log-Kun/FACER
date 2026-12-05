@@ -1216,7 +1216,7 @@
 
                     // 257 维全部开放，默认只展开较短的三组
                     var bodyWrap = document.createElement('div');
-                    var openByDefault = (group.key === 'angle' || group.key === 'trans' || group.key === 'sh');
+                    var openByDefault = (group.key === 'id' || group.key === 'exp' || group.key === 'angle' || group.key === 'trans');
                     bodyWrap.style.display = openByDefault ? 'block' : 'none';
                     head.addEventListener('click', function () {
                         bodyWrap.style.display = bodyWrap.style.display === 'none' ? 'block' : 'none';
