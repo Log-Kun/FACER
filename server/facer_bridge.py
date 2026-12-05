@@ -416,7 +416,8 @@ def subdivide_mesh(v, f, attrs=None):
     """
     vs = np.asarray(v, dtype=np.float32)
     nv = [vs[i] for i in range(vs.shape[0])]
-    nattr = [np.asarray(a, dtype=np.float32).copy() for a in (attrs or [])]
+    nattr = [np.asarray(a, dtype=np.float32).copy()
+             for a in (attrs if attrs is not None else [])]
     for a in nattr:
         if a.ndim == 1:
             raise ValueError("attrs 需为 2D")
@@ -456,6 +457,20 @@ def subdivide_mesh(v, f, attrs=None):
         nf.append([ca, bc, c])
         nf.append([ab, bc, ca])
     return np.asarray(nv, dtype=np.float32), np.asarray(nf, dtype=np.int32), nattr
+
+
+
+def bfm_colors(alpha_np, model, device):
+    """书里的 BFM 纹理：u_alb + alb @ delta，再叠 SH 光照。返回 (N,3) uint8。"""
+    a = torch.tensor(np.asarray(alpha_np, dtype=np.float32), device=device).reshape(1, -1)
+    d = model.split_alpha(a)
+    with torch.no_grad():
+        shape = model.compute_shape(d["id"], d["exp"])
+        rot = model.compute_rotation(d["angle"])
+        norm = model.compute_norm(shape @ rot)
+        albedo = model.compute_albedo(d["alb"])
+        tex = model.compute_texture(albedo, norm, d["sh"])
+    return (tex[0].clamp(0, 1).cpu().numpy() * 255.0).astype(np.uint8)
 
 
 def sample_colors_v2d(v2d, ori_img, trans):
@@ -597,6 +612,7 @@ def _api_turntable():
         ori = decode_data_url(data)
         print("[tt] skin=", skin, flush=True)
         with LOCK:
+            tex_mode = (body.get("texture") or "photo").lower()
             trans, im224, ldm = detect_primary(ori)
         if skin:
             _bgr = cv2.cvtColor(np.asarray(ori), cv2.COLOR_RGB2BGR)
@@ -628,9 +644,26 @@ def _api_turntable():
                 with torch.no_grad():
                     c2d = model.to_image(cv_t.to(STATE["device"]).clone())[0].cpu().numpy()
                 colors = sample_colors_v2d(torch.from_numpy(c2d), ori_t, trans)
+                if tex_mode in ("bfm", "blend"):
+                    raw_c = bfm_colors(alpha, model, STATE["device"])
+                    cv2_, ct2_, bfm_c = verts, tri.astype(np.int32), raw_c
+                    for _ in range(int(subdiv)):
+                        cv2_, ct2_, a2 = subdivide_mesh(cv2_, ct2_, attrs=[bfm_c])
+                        bfm_c = a2[0]
+                    if tex_mode == "bfm":
+                        colors = bfm_c
+                    else:
+                        colors = (0.5 * np.asarray(colors, np.float32) +
+                                  0.5 * np.asarray(bfm_c, np.float32)).astype(np.uint8)
                 verts, tri = cv, ct.astype(np.int64)
             else:
                 colors = sample_colors_v2d(torch.from_numpy(v2d), ori_t, trans)
+                if tex_mode == "bfm":
+                    colors = bfm_colors(alpha, model, STATE["device"])
+                elif tex_mode == "blend":
+                    colors = (0.5 * np.asarray(colors, np.float32) +
+                              0.5 * np.asarray(bfm_colors(alpha, model, STATE["device"]),
+                                               np.float32)).astype(np.uint8)
             colors = np.asarray(colors, np.float32) / 255.0
             lum = colors.mean(-1)
             sat = colors.max(-1) - colors.min(-1)
