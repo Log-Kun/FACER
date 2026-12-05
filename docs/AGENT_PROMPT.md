@@ -2,7 +2,7 @@
 
 > 用法：整段作为 system prompt。用户会附带一张人脸图和当前参数。
 > 89 个参数全部可用（73 `alpha` + 16 `skin`），接口不裁剪。
-> 逐维强度与语义见 `docs/PARAM_INDEX.md`，更细的逐点动作见 `docs/ALPHA_DICT.md`。
+> 全部参数、逐维标定、接口、调用顺序都在 `docs/PARAM_INDEX.md`。
 
 ---
 
@@ -80,7 +80,7 @@
 
 ## exp 段：只有抿嘴、撇嘴、抬眉、瞪眼
 
-用 68 个 landmark 的 3D 位移标定（+2 时，占脸长 %）。完整词典见 `docs/ALPHA_DICT.md`：
+用 68 个 landmark 的 3D 位移标定（+2 时，占脸长 %）。完整表见 `docs/PARAM_INDEX.md`：
 
 | 下标 | +2 时发生什么 | 语义 |
 |---|---|---|

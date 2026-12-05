@@ -117,3 +117,83 @@
 | **闭眼** | `alpha[36:40]` 全是上睑上提（睁眼），没有向下 |
 
 根因：BFM 的 64 维 exp 来自真实人脸统计，闭嘴和微表情占绝大多数，大笑/张嘴/闭眼是长尾，`net_recon` 回归不出来。
+
+---
+
+# 接口
+
+## POST `/api/turntable` — 重建 + 转台渲染
+
+```
+Header: X-Face-Token: <token>
+Content-Type: application/json
+
+{
+  "image":       "data:image/jpeg;base64,...",  // 必填
+  "alpha":       [73 个 float],                 // 可选，传了就跳过 net_recon
+  "res":         1000,                          // 单帧边长，200–1400
+  "subdiv":      2,                             // 细分 0–3
+  "yaw_frames":  9, "pitch_frames": 5,          // 帧数
+  "yaw_range":   60,   "pitch_range": 30,       // ±角度
+  "texture":     "photo",                       // photo | blend | bfm
+  "skin":        { ... },                       // 可选，2D 美化
+  "stream":      true                           // 可选，NDJSON 逐帧
+}
+```
+
+返回：`images[]`（长度 = `yaw_frames × pitch_frames`，顺序 `images[pitch_idx * yaw_frames + yaw_idx]`）、`alpha[73]`（本次实际参数，作下轮基准）、`groups`、`verts`。耗时约 1.7 s（res=1000、9×5、subdiv=2、GPU）。
+
+`stream: true` 时首行 `{"meta":{...}}`，之后每行 `{"i":帧号,"img":"<base64>"}`；中心帧先到、其余乱序，按 `i` 落位。
+
+## POST `/api/retouch` — 2D 局部修复
+
+```
+{ "image": "...", "skin": { "smooth": 0.5, "whiten": 0.3, "wrinkle_nasolabial_left": 0.6 } }
+```
+
+部位名自带语义，不需要坐标——要"压淡法令纹"直接写 `wrinkle_nasolabial_left/right`。去皱走 LaMa 掩码重绘；磨皮/均匀/美白走保边滤波，全部乘肤色掩码，不动眼睛、嘴唇、背景。
+
+# 调用顺序
+
+```
+① POST /api/retouch    {image, skin}          → 2D 修复图
+② POST /api/turntable  {image: 修复图}         → 基准 alpha[73] + 帧
+③ agent 改 alpha（和/或 skin）
+④ POST /api/turntable  {image: 修复图, alpha}  → 新帧
+```
+
+- ② 必须真的渲染过一遍，`alpha` 只能从响应里拿；同一张图结果**逐位相同**，基准可跨轮复用。
+- **换图必须重做 ②**：`id` 就是这张脸的编码，不同图的 alpha 不可互换。
+- ① 用 LaMa 修过之后，②④ 不要再传 `skin`（否则等于叠一层快速版处理）。
+- 原样回传 ② 拿到的 73 维，渲染结果与 ② 完全一致，可以放心做增量修改。
+
+# 校验（直接抄）
+
+```python
+def validate(a):
+    assert len(a) == 73
+    for i in range(0, 20):   a[i] = max(-4.3, min(4.3, a[i]))   # id
+    for i in range(20, 40):  a[i] = max(-3.0, min(3.0, a[i]))   # exp
+    for i in range(40, 43):  a[i] = max(-0.5, min(0.5, a[i]))   # 弧度
+    for i in range(43, 70):  a[i] = max(-0.6, min(0.6, a[i]))   # sh
+    a[70] = max(-0.2, min(0.2, a[70]))
+    a[71] = max(-0.2, min(0.2, a[71]))
+    a[72] = max(0.5,  min(3.0, a[72]))
+    return a
+```
+
+# 错误码
+
+| HTTP | 场景 |
+|---|---|
+| 400 | `image` 缺失 / `alpha` 长度不是 73 |
+| 401 | 缺 `X-Face-Token` 或 token 不匹配 |
+| 500 | 未检测到人脸 / 推理异常（响应体带 `error`） |
+
+# 五条铁律
+
+1. **只能输出 0–72 的下标**，没有 80、没有 144、没有 257。
+2. **`alpha[0]` 是缩放**，不是脸型——加正值脸变大（前凸导致）。
+3. **`angle` 是弧度**，0.3 ≈ 17°，写 30 会把脸转到背面。
+4. **改不了肤色**，颜色来自原图采样，要改走 `skin`。
+5. **`38`/`39`、`23`/`24` 必须成对给**，单给一边会歪。

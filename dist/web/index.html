@@ -1238,7 +1238,7 @@
                             // 以当前值为中心给一段可拖动区间，避免初始值被夹到边界
                             var base = Number(list[index]);
                             // 幅度由后端 GROUPS 给出：前 head 维用 range_head（方差大可拖更远），
-                            // 其余用 range。边界见 docs/PARAMETERS.md「推荐的参数边界」
+                            // 其余用 range。边界见 docs/PARAM_INDEX.md「校验」
                             var span = (group.range_head && k < group.head) ? group.range_head : group.range;
                             input.title = '双击复位';
                             input.addEventListener('dblclick', function () {
