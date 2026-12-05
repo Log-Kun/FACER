@@ -61,7 +61,10 @@ $args = @(
     '-lz', '-lbrotlidec', '-lbrotlicommon', '-lzstd', '-lpsl', '-lssh2',
     '-lwldap32', '-lsecur32', '-liphlpapi', '-lws2_32', '-lcrypt32', '-lbcrypt',
     '-lz', '-lssl', '-lcrypto',
-    '-lshell32', '-pthread'
+    '-lshell32', '-pthread',
+    # 静态链接 mingw 运行时（libwinpthread / libgcc / libstdc++）：
+    # 不加这三项，exe 会依赖 libwinpthread-1.dll，分发到没装 MinGW 的机器就报"缺少 DLL"
+    '-static', '-static-libgcc', '-static-libstdc++'
 )
 & $gcc.Source @args
 $rc = $LASTEXITCODE
