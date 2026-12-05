@@ -305,6 +305,25 @@
 
         .face-group-title span { color: #aaa; font-size: 11px; font-weight: 400; }
 
+        .face-zoom {
+            position: fixed;
+            inset: 0;
+            background: rgba(18, 12, 34, .82);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 99;
+            cursor: zoom-out;
+        }
+        .face-zoom.on { display: flex; }
+        .face-zoom img {
+            max-width: 92vw;
+            max-height: 92vh;
+            border-radius: 12px;
+            box-shadow: 0 18px 60px rgba(0, 0, 0, .45);
+            background: #fff;
+        }
+        #faceHd { cursor: zoom-in; }
         .face-sub-title {
             font-size: 11px;
             color: #8b7fb0;
@@ -354,6 +373,7 @@
         </div>
     </form>
 
+    <div class="face-zoom" id="faceZoom"><img id="faceZoomImg" alt=""></div>
     <script>
         const API_BASE = 'http://127.0.0.1:5002';
         const freeTalkInput = document.getElementById('freeTalkInput');
@@ -877,6 +897,20 @@
             var ttFrames = [], ttYawN = 9, ttPitchN = 5, ttYaw = 4, ttPitch = 2, ttDrag = null;
 
             // ---------- 转台：取帧 / 拖动 ----------
+        (function bindZoom() {
+            var z = document.getElementById('faceZoom');
+            var zi = document.getElementById('faceZoomImg');
+            if (!z || !zi) return;
+            z.addEventListener('click', function () { z.classList.remove('on'); });
+            document.addEventListener('click', function (ev) {
+                var t = ev.target;
+                if (t && t.id === 'faceHd' && t.src) {
+                    zi.src = t.src;
+                    z.classList.add('on');
+                }
+            }, true);
+        })();
+
         function showTT(yawIdx, pitchIdx) {
             if (!ttFrames.length) return;
             ttYaw = Math.max(0, Math.min(ttYawN - 1, yawIdx));
@@ -985,7 +1019,7 @@
             faceFetch('/api/turntable', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ image: lastImage, res: 800, subdiv: 1, yaw_frames: 9, pitch_frames: 5, params: (params && params.length === 257) ? params : undefined, skin: skinState })
+                body: JSON.stringify({ image: lastImage, res: 1000, subdiv: 2, yaw_frames: 9, pitch_frames: 5, params: (params && params.length === 257) ? params : undefined, skin: skinState })
             })
                 .then(function (resp) { return resp.json(); })
                 .then(function (r) {

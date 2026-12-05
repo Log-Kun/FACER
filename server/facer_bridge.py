@@ -582,12 +582,12 @@ def _api_turntable():
     t0 = time.time()
     body = request.get_json(force=True, silent=True) or {}
     data = body.get("image") or ""
-    res = int(body.get("res") or 400)
+    res = max(200, min(1400, int(body.get("res") or 1000)))
     yaw_n = int(body.get("yaw_frames") or 9)
     pitch_n = int(body.get("pitch_frames") or 5)
     yaw_range = float(body.get("yaw_range") or 60.0)
     pitch_range = float(body.get("pitch_range") or 30.0)
-    subdiv = int(body.get("subdiv") or 1)
+    subdiv = max(0, min(3, int(body.get("subdiv") or 2)))
     skin = body.get("skin") or {}
     params = body.get("params")
     if not data:
