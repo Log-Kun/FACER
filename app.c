@@ -208,7 +208,6 @@ static void upload_image(struct mg_connection *c, struct mg_http_message *hm) {
 
 ///////// 其它非主流业务逻辑👇
 
-static int face_probe(const char *host, int port); // 前置声明：本机 5003 探活
 static void serve_file(struct mg_connection *c, const char *path, const char *type) {
     FILE *f = fopen(path, "rb");
     if (f == NULL) { mg_http_reply(c, 404, "", "not found\n"); return; }
@@ -267,7 +266,7 @@ static int method_is(struct mg_http_message *hm, const char *m) {
     return mg_strcmp(hm->method, mg_str(m)) == 0;
 }
 
-/* 3D 服务地址（face_server.txt 下发）：空 = 本机 127.0.0.1:5003 */
+/* 3D 服务地址（face_server.json 下发）：空 = 本机 127.0.0.1:5003 */
 static void load_face_server_cfg(void); // 前置声明：/api/faceserver 里要按需重读
 
 static char g_face_server[256] = "";
@@ -310,10 +309,9 @@ static void fn_http(struct mg_connection *c, int ev, void *ev_data) {
 
 
 
-/* 3D 服务地址：由 exe 同目录下发的配置文件决定，优先 face_server.json：
+/* 3D 服务地址：由 exe 同目录（或上一级）的 face_server.json 决定
     { "server": "https://xxx.cpolar.top", "token": "可选口令" }
-   兼容旧的 face_server.txt（首行地址，token=xxx 一行）。
-   都没有则用本机 127.0.0.1:5003。*/
+   没有该文件则用本机 127.0.0.1:5003。*/
 static void load_face_server_cfg(void) {
     /* 取 exe 同目录的绝对路径，避免依赖启动时的当前工作目录 */
     char exe[512] = "";
@@ -327,139 +325,31 @@ static void load_face_server_cfg(void) {
         }
     }
 
-    const char *names[] = { "face_server.json", "face_server.txt" };
     char path[512];
     char buf[4096];
-    size_t got = 0;
-    FILE *f = NULL;
-    for (int i = 0; i < 2 && f == NULL; i++) {
-        snprintf(path, sizeof path, "%s\\%s", dir, names[i]);
+    snprintf(path, sizeof path, "%s\\face_server.json", dir);
+    FILE *f = fopen(path, "rb");
+    if (f == NULL) { /* exe 在 dist\ 时再看上一级 */
+        snprintf(path, sizeof path, "%s\\..\\face_server.json", dir);
         f = fopen(path, "rb");
-        if (f == NULL) { /* exe 在 dist\ 时再看上一级 */
-            snprintf(path, sizeof path, "%s\\..\\%s", dir, names[i]);
-            f = fopen(path, "rb");
-        }
     }
     if (f == NULL) return;
-    got = fread(buf, 1, sizeof buf - 1, f);
+    size_t got = fread(buf, 1, sizeof buf - 1, f);
     fclose(f);
     buf[got] = '\0';
 
     char *q = buf;
     if ((unsigned char)q[0] == 0xEF && (unsigned char)q[1] == 0xBB && (unsigned char)q[2] == 0xBF)
-        q += 3; /* 跳过 UTF-8 BOM */
-    while (*q == ' ' || *q == '\t' || *q == '\r' || *q == '\n') q++;
+        q += 3; /* 记事本保存会带 UTF-8 BOM */
 
-    if (q[0] == '{') { /* JSON 格式 */
-        cJSON *j = cJSON_Parse(q);
-        if (j != NULL) {
-            cJSON *s = cJSON_GetObjectItemCaseSensitive(j, "server");
-            cJSON *t = cJSON_GetObjectItemCaseSensitive(j, "token");
-            if (cJSON_IsString(s) && s->valuestring) snprintf(g_face_server, sizeof g_face_server, "%s", s->valuestring);
-            if (cJSON_IsString(t) && t->valuestring) snprintf(g_face_token, sizeof g_face_token, "%s", t->valuestring);
-            cJSON_Delete(j);
-        }
-        return;
-    }
-
-    /* 兼容旧 txt：首行为地址，token=xxx 为口令，# 开头为注释 */
-    char *save = NULL;
-    for (char *line = strtok_s(q, "\r\n", &save); line != NULL; line = strtok_s(NULL, "\r\n", &save)) {
-        char *p = line;
-        while (*p == ' ' || *p == '\t') p++;
-        size_t len = strlen(p);
-        while (len > 0 && p[len - 1] == ' ') p[--len] = '\0';
-        if (len == 0 || p[0] == '#') continue;
-        if (strncmp(p, "token=", 6) == 0) {
-            snprintf(g_face_token, sizeof g_face_token, "%s", p + 6);
-            continue;
-        }
-        if (g_face_server[0] == '\0') snprintf(g_face_server, sizeof g_face_server, "%s", p);
-    }
+    cJSON *j = cJSON_Parse(q);
+    if (j == NULL) return;
+    cJSON *s = cJSON_GetObjectItemCaseSensitive(j, "server");
+    cJSON *t = cJSON_GetObjectItemCaseSensitive(j, "token");
+    if (cJSON_IsString(s) && s->valuestring) snprintf(g_face_server, sizeof g_face_server, "%s", s->valuestring);
+    if (cJSON_IsString(t) && t->valuestring) snprintf(g_face_token, sizeof g_face_token, "%s", t->valuestring);
+    cJSON_Delete(j);
 }
-
-static int face_server_is_remote(void) {
-    if (g_face_server[0] == '\0') return 0;
-    if (strstr(g_face_server, "127.0.0.1") != NULL) return 0;
-    if (strstr(g_face_server, "localhost") != NULL) return 0;
-    return 1;
-}
-
-/* 探活 host:port（host 可以是域名或 IPv4 字面量，支持 cpolar 之类的外网域名） */
-static int face_probe(const char *host, int port) {
-    struct addrinfo hints, *res = NULL;
-    ZeroMemory(&hints, sizeof hints);
-    hints.ai_family = AF_INET;
-    hints.ai_socktype = SOCK_STREAM;
-    char svc[16];
-    snprintf(svc, sizeof svc, "%d", port);
-    if (getaddrinfo(host, svc, &hints, &res) != 0 || res == NULL) return 0;
-
-    SOCKET s = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
-    if (s == INVALID_SOCKET) {
-        freeaddrinfo(res);
-        return 0;
-    }
-
-    int ok = 0;
-    u_long nb = 1;
-    ioctlsocket(s, FIONBIO, &nb); /* 非阻塞，最多等 800ms，避免远端不可达时卡启动 */
-    if (connect(s, res->ai_addr, (int)res->ai_addrlen) == 0) {
-        ok = 1;
-    } else {
-        int err = WSAGetLastError();
-        if (err == WSAEWOULDBLOCK || err == WSAEINPROGRESS) {
-            fd_set wf;
-            FD_ZERO(&wf);
-            FD_SET(s, &wf);
-            struct timeval tv;
-            tv.tv_sec = 0;
-            tv.tv_usec = 800 * 1000;
-            if (select(0, NULL, &wf, NULL, &tv) > 0) {
-                int soerr = 0, optlen = (int)sizeof soerr;
-                getsockopt(s, SOL_SOCKET, SO_ERROR, (char *)&soerr, &optlen);
-                ok = (soerr == 0);
-            }
-        }
-    }
-    closesocket(s);
-    freeaddrinfo(res);
-    return ok;
-}
-
-/* "http://1.2.3.4:5003" / "https://xxx.cpolar.top" / "1.2.3.4:5003"
-   如 host="1.2.3.4", port=5003（https 无端口时取 443）。*/
-static void parse_face_server(char *host, size_t hn, int *port) {
-    const char *q = g_face_server;
-    int https = 0;
-    if (strncmp(q, "http://", 7) == 0) {
-        q += 7;
-    } else if (strncmp(q, "https://", 8) == 0) {
-        q += 8;
-        https = 1;
-    }
-    size_t n = strlen(q);
-    const char *slash = strchr(q, '/');
-    if (slash != NULL) n = (size_t)(slash - q); /* 去掉路径 */
-    if (port) *port = https ? 443 : 5003;
-
-    const char *colon = NULL;
-    for (size_t i = 0; i < n; i++)
-        if (q[i] == ':') colon = q + i;
-    if (colon != NULL) {
-        int pn = atoi(colon + 1);
-        if (pn > 0 && pn < 65536) {
-            if (port) *port = pn;
-            n = (size_t)(colon - q);
-        }
-    }
-    if (n > hn - 1) n = hn - 1;
-    memcpy(host, q, n);
-    host[n] = '\0';
-}
-
-/* 启动本地 3D 重建服务（facer_bridge.py）；已在监听或已配置远端则跳过。
-   路径可用环境变量 FACER_BRIDGE_PY / FACER_BRIDGE_SCRIPT 覆盖。*/
 
 int main(void) {
     #ifdef _WIN32
@@ -481,7 +371,7 @@ int main(void) {
 
     mg_http_listen(&mgr, "http://127.0.0.1:5002", fn_http, NULL); // 监听到有变化（前端主界面加载或按钮被点击）则回到这里，根据 URL 走 fn_http 路由
 
-    load_face_server_cfg(); // 读 face_server.txt（有远端就直连，没有就本机）
+    load_face_server_cfg(); // 读 face_server.json；没有则该文件不存在时前端回落到本机 127.0.0.1:5003
 
     /* 用 Edge 的 app 模式打开：独立窗口、无地址栏、不占浏览器标签。*/
     if ((INT_PTR)ShellExecuteA(NULL, "open", "msedge.exe", "--app=http://127.0.0.1:5002 --window-size=1520,900 --user-data-dir=C:/CBIN-C_data/edge-profile", NULL, SW_SHOWNORMAL) <= 32) {
