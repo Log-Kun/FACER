@@ -5,13 +5,13 @@
 #   powershell -ExecutionPolicy Bypass -File D:\Desktop\FACER\start_server.ps1 -Rebuild   # 强制重建隧道并刷新地址
 #
 # 做完这三件事：
-#   1. 确保 WSL 的 Ubuntu-22.04 在跑，/home/syc/3DDFA-V3 的 facer_bridge.py 监听 5003（带 token）
+#   1. 确保 WSL 的 Ubuntu-22.04 在跑，/home/syc/FACER-server 的 bridge.py 监听 5003（带 token）
 #   2. 确保 cpolar 有一条 http 隧道指向 127.0.0.1:5003
 #   3. 把公网地址写进 D:\Desktop\FACER\dist\face_server.json（token 保留）
 
 param(
     [string]$Distro = 'Ubuntu-22.04',
-    [string]$BridgeDir = '/home/syc/3DDFA-V3',
+    [string]$BridgeDir = '/home/syc/FACER-server',
     [int]$Port = 5003,
     [string]$Cpolar = 'D:\cpolar\portable\cpolar.exe',
     [string]$JsonPath = 'D:\Desktop\FACER\dist\face_server.json',
@@ -58,10 +58,10 @@ if ($health -match '"ready":true' -or $health -match '"ok":true') {
 if (-not $health) {
     Write-Host '[3D] 启动 WSL 里的 bridge（加载模型约 15 秒）...'
     # 先单独清理旧进程：必须与后面的 nohup 分开调用，否则 pkill -f 会匹配到
-    # 含 "facer_bridge.py" 字样的 bash 自身，把正在执行的 shell 杀掉
+    # 含 "bridge.py" 字样的 bash 自身，把正在执行的 shell 杀掉
     Wsl "pkill -f '[f]acer_bridge' || true ; sleep 1" | Out-Null
     $cmd = "cd $BridgeDir && " +
-           "nohup .venv/bin/python facer_bridge.py --host 0.0.0.0 --port $Port --token $token " +
+           "nohup .venv/bin/python bridge.py --host 0.0.0.0 --port $Port --token $token " +
            '> /tmp/bridge.log 2>&1 & sleep 12; curl -s -m 5 http://127.0.0.1:' + $Port + '/api/health'
     $health = Wsl $cmd
     if ($health -notmatch '"ok":true') {
