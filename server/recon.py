@@ -287,19 +287,24 @@ def _raster(verts, tri, colors, res, yaw, pitch, cz, light=None):
 
     cols = colors
     if light is not None:
-        dev = light["dev"]
-        n2 = torch.from_numpy(_rot_vec(light["normals"], yaw, pitch)).to(dev)
-        v2t = torch.from_numpy(np.ascontiguousarray(v2)).to(dev)
-        L = light["L"].to(dev)
-        with torch.no_grad():
-            lam = (n2 @ L).clamp(min=0)
-            lit = shadow_factor(v2t, L, light["pb"])
-            sn = light["amb"] + light["dif"] * lam * lit
-            ratio = (sn / light["shade"].clamp(min=0.15)).clamp(0.45, 2.0)
-            ratio = ratio / light["m0"].clamp(min=1e-3)   # 用正面固定基准，转台时整体明暗随角度变化
         amt = float(light.get("amount", 0.4))
-        cols = colors * (1.0 - amt) + colors * ratio.cpu().numpy()[:, None] * amt
-        cols = np.clip(cols, 0.0, 1.0).astype(np.float32)
+        if "ratio" in light:
+            # 光跟着转台：ratio 静态，直接调制，零逐帧开销
+            cols = np.clip(colors * (1.0 - amt) + colors * light["ratio"] * amt,
+                           0.0, 1.0).astype(np.float32)
+        else:
+            dev = light["dev"]
+            n2 = torch.from_numpy(_rot_vec(light["normals"], yaw, pitch)).to(dev)
+            v2t = torch.from_numpy(np.ascontiguousarray(v2)).to(dev)
+            L = light["L"].to(dev)
+            with torch.no_grad():
+                lam = (n2 @ L).clamp(min=0)
+                lit = shadow_factor(v2t, L, light["pb"])
+                sn = light["amb"] + light["dif"] * lam * lit
+                ratio = (sn / light["shade"].clamp(min=0.15)).clamp(0.45, 2.0)
+                ratio = ratio / light["m0"].clamp(min=1e-3)   # 正面固定基准
+            cols = colors * (1.0 - amt) + colors * ratio.cpu().numpy()[:, None] * amt
+            cols = np.clip(cols, 0.0, 1.0).astype(np.float32)
 
     renderer, dev = _renderer(res)
     tv = torch.from_numpy(v2).unsqueeze(0).to(dev)

@@ -76,11 +76,12 @@ def _point_buf(n, dev):
     return pb.to(dev)
 
 
-def _build_light(colors, normals, dev, amount=0.4, dir_cam=None):
-    """拟合原图主光，构造重打光上下文（方向光 + 环境光 + 自阴影）。
+def _build_light(colors, normals, verts, dev, amount=0.4, dir_cam=None, follow=True):
+    """拟合原图主光，构造重打光上下文。
 
-    原光用「环境 + 漫反射 × max(0, n·L)」在 84 个方向上最小二乘拟合，
-    再算 shade_est = 原光亮度。渲染时 ratio = 新光 / 原光，只改亮度不改色相。
+    follow=True ：「光跟着转台转」（光在模型空间固定）——光照分布与视角无关，
+                   可以预计算成静态 ratio，每帧零开销。
+    follow=False：「光固定在相机侧」——每帧按旋转后的法线重算，转台时明暗会变。
     """
     import math as _math
 
@@ -112,7 +113,18 @@ def _build_light(colors, normals, dev, amount=0.4, dir_cam=None):
         dir_cam = [0.55, 0.30, -0.78]      # 右上前，与典型原光（左上）错开约 45°
     L = torch.tensor(list(dir_cam), device=dev, dtype=torch.float32)
     L = L / L.norm().clamp(min=1e-6)
-    # 正面（yaw=0）时的 ratio 均值作为固定基准：转台时不再重算，整体亮度才随角度变化
+
+    if follow:
+        # 光跟着转台：法线与几何相对光源不变 → ratio 是静态的，预计算一次
+        v0 = torch.from_numpy(np.asarray(verts, np.float32)).to(dev)
+        lits = shadow_factor(v0, L, _point_buf(len(verts), dev))
+        lam0 = (n @ L).clamp(min=0)
+        sn0 = 0.42 + 0.72 * lam0 * lits
+        r = (sn0 / shade.clamp(min=0.15)).clamp(0.45, 2.0)
+        r = (r / r.mean().clamp(min=1e-3)).cpu().numpy().astype(np.float32)[:, None]
+        return {"ratio": r, "amount": float(amount), "dev": dev}
+
+    # 光固定在相机侧：正面 yaw=0 的均值作为基准，转台时整体亮度随角度变化
     _lam0 = (n @ L).clamp(min=0)
     _r0 = ((0.42 + 0.72 * _lam0) / shade.clamp(min=0.15)).clamp(0.45, 2.0)
     return {
@@ -237,8 +249,9 @@ def _api_turntable():
             light_ctx = None
             if light_on and light_amt > 0:
                 try:
-                    light_ctx = _build_light(colors, normals, STATE["device"],
-                                             amount=light_amt, dir_cam=light_dir)
+                    light_ctx = _build_light(colors, normals, verts, STATE["device"],
+                                             amount=light_amt, dir_cam=light_dir,
+                                             follow=bool(_lt.get("follow", True)))
                 except Exception as exc:      # 光照失败不影响出图
                     print("[tt] 光照不可用:", exc, flush=True)
 
