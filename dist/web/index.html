@@ -906,9 +906,9 @@
     <script>
         (function () {
             'use strict';
-            var FACE_BASE = 'http://127.0.0.1:5003';
+            var FACE_BASE = 'https://373bc4b6.r6.cpolar.cn';
             var FACE_TOKEN = '';
-            var FACE_DEFAULT = 'http://127.0.0.1:5003';
+            var FACE_DEFAULT = 'https://373bc4b6.r6.cpolar.cn';
 
             // ---------- 服务端地址与鉴权 ----------
             function normalizeFaceUrl(u) {
@@ -940,9 +940,7 @@
             function askFaceServer() {
                 var v = window.prompt('3D 服务地址（IP:端口 或完整 URL），留空恢复本机默认\n当前：' + FACE_BASE, FACE_BASE);
                 if (v === null) return;
-                var t = window.prompt('访问口令（服务端没设就留空）', FACE_TOKEN);
-                if (t === null) return;
-                setFaceServer(v, t, true);
+                setFaceServer(v, '', true);
                 checkHealth();
             }
             // ---------- 全局状态 ----------

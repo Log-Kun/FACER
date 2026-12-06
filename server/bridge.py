@@ -31,20 +31,7 @@ def _cors(resp):
     resp.headers["Access-Control-Expose-Headers"] = "X-Compute-Ms"
     return resp
 
-@app.before_request
-def _check_token():
-    """配置了 FACE_TOKEN 时，除健康检查与预检外都要求 X-Face-Token。"""
-    if request.method == "OPTIONS":
-        return None
-    if request.path.rstrip("/") == "/api/health":
-        return None
-    want = CONF["token"]
-    if not want:
-        return None
-    got = request.headers.get("X-Face-Token", "")
-    if got != want:
-        return jsonify({"ok": False, "error": "token 不正确"}), 401
-    return None
+# token 校验已移除：服务不再要求 X-Face-Token（仅保留 --token 参数占用位，传了也不生效）
 
 @app.route("/api/<any>", methods=["OPTIONS"])
 def _preflight(any):
