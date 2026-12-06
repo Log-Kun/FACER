@@ -146,6 +146,7 @@ STATE = {
     "alpha_base": None,      # 最近一次重建的 257 维参数
     "params_base": None,     # 62 维
     "tri": None,
+    "epoch": 0,              # 渲染代际：新请求 +1，旧请求的渲染循环靠它提前退出
 }
 LOCK = threading.Lock()
 

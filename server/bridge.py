@@ -264,6 +264,11 @@ def _api_turntable():
         pairs = [(float(yw), float(p)) for p in pitches for yw in yaws]
         base = int((time.time() - t0) * 1000)
 
+        # 代际标记：新请求会把它 +1，旧请求的渲染循环看到变号就提前收工
+        with LOCK:
+            STATE["epoch"] = int(STATE.get("epoch") or 0) + 1
+            my_epoch = STATE["epoch"]
+
         meta = {
             "ok": True,
             "ms": base,
@@ -293,9 +298,14 @@ def _api_turntable():
                 ) + "\n"
                 # 光栅留在当前线程（nvdiffrast 的 ctx 是线程局部的），编码并行；
                 # 每光栅完一帧就把已编码好的先发出去，前端按 i 落位，乱序安全
-                with ThreadPoolExecutor(max_workers=workers) as ex:
-                    pending = {}
+                ex = ThreadPoolExecutor(max_workers=workers)
+                pending = {}
+                superseded = False
+                try:
                     for i in rest:
+                        if STATE["epoch"] != my_epoch:
+                            superseded = True
+                            break                     # 已被新请求抢占，停掉旧的
                         yw, p = pairs[i]
                         pending[ex.submit(_encode, _raster(verts, tri, colors, res, yw, p, cz, light_ctx))] = i
                         for f in [x for x in pending if x.done()]:
@@ -303,13 +313,25 @@ def _api_turntable():
                                 {"i": pending.pop(f), "img": f.result()}, ensure_ascii=False
                             ) + "\n"
                     for fut in as_completed(pending):
+                        if STATE["epoch"] != my_epoch:
+                            superseded = True
+                            break
                         yield json.dumps(
                             {"i": pending[fut], "img": fut.result()}, ensure_ascii=False
                         ) + "\n"
+                finally:
+                    # 被抢占时立即放掉线程池，不等剩余任务，让新请求独占 GPU
+                    ex.shutdown(wait=not superseded, cancel_futures=superseded)
 
             return Response(stream_with_context(gen()), mimetype="application/x-ndjson")
 
-        rasters = [_raster(verts, tri, colors, res, yw, p, cz, light_ctx) for (yw, p) in pairs]
+        rasters = []
+        for (yw, p) in pairs:
+            if STATE["epoch"] != my_epoch:
+                break                         # 已被新请求抢占
+            rasters.append(_raster(verts, tri, colors, res, yw, p, cz, light_ctx))
+        if len(rasters) != len(pairs):
+            return jsonify({"ok": False, "superseded": True, "error": "被新请求取代"}), 409
         with ThreadPoolExecutor(max_workers=workers) as ex:
             meta["images"] = list(ex.map(_encode, rasters))
         return jsonify(meta)
