@@ -62,6 +62,64 @@ def health():
         "api": 1,
     })
 
+_LIGHT_CACHE = {}
+
+
+def _point_buf(n, dev):
+    """顶点 8 邻居索引（自阴影平滑用），首次加载后缓存。"""
+    pb = _LIGHT_CACHE.get("pb")
+    if pb is None:
+        fm = np.load(os.path.join(os.path.dirname(__file__), "assets", "face_model.npy"),
+                     allow_pickle=True).item()
+        pb = torch.from_numpy(np.clip(np.asarray(fm["point_buf"], np.int64), 0, n - 1)).long()
+        _LIGHT_CACHE["pb"] = pb
+    return pb.to(dev)
+
+
+def _build_light(colors, normals, dev, amount=0.4, dir_cam=None):
+    """拟合原图主光，构造重打光上下文（方向光 + 环境光 + 自阴影）。
+
+    原光用「环境 + 漫反射 × max(0, n·L)」在 84 个方向上最小二乘拟合，
+    再算 shade_est = 原光亮度。渲染时 ratio = 新光 / 原光，只改亮度不改色相。
+    """
+    import math as _math
+
+    n = torch.from_numpy(np.asarray(normals, np.float32)).to(dev)
+    lum = torch.from_numpy(np.asarray(colors, np.float32)).to(dev).mean(-1)
+    vis = n[:, 2] < 0
+    if not bool(vis.any()):
+        return None
+    nv, lv = n[vis], lum[vis]
+    _step = max(1, int(nv.shape[0]) // 6000)      # 细分后点数可达 56 万，拟合降采样
+    nv, lv = nv[::_step], lv[::_step]
+    best = (1e9, None, None)
+    for th in range(0, 91, 15):
+        for ph in range(0, 360, 30):
+            t, p = _math.radians(th), _math.radians(ph)
+            # 脸朝 -z（相机侧），主光必须在 z<0 半球，否则 n·L 恒为负
+            L = torch.tensor([_math.sin(t) * _math.cos(p), _math.sin(t) * _math.sin(p),
+                              -_math.cos(t)], device=dev)
+            dd = (nv @ L).clamp(min=0)
+            A = torch.stack([torch.ones_like(dd), dd], -1)
+            sol = torch.linalg.lstsq(A, lv.unsqueeze(-1)).solution.squeeze(-1)
+            res = float(((A @ sol - lv) ** 2).mean())
+            if res < best[0]:
+                best = (res, L, sol)
+    _, L0, sol0 = best
+    shade = (sol0[0] + sol0[1] * (n @ L0).clamp(min=0)).clamp(0.15, 1.4)
+
+    if dir_cam is None:
+        dir_cam = [0.55, 0.30, -0.78]      # 右上前，与典型原光（左上）错开约 45°
+    L = torch.tensor(list(dir_cam), device=dev, dtype=torch.float32)
+    L = L / L.norm().clamp(min=1e-6)
+    return {
+        "normals": np.asarray(normals, np.float32),
+        "L": L, "amb": 0.42, "dif": 0.72,
+        "shade": shade, "pb": _point_buf(len(normals), dev),
+        "amount": float(amount), "dev": dev,
+    }
+
+
 @app.post("/api/turntable")
 def _api_turntable():
     """渲染 yaw x pitch 网格，返回 WebP base64 列表（行优先：pitch 外层）。"""
@@ -71,11 +129,17 @@ def _api_turntable():
     res = max(200, min(1400, int(body.get("res") or 1000)))
     yaw_n = int(body.get("yaw_frames") or 9)
     pitch_n = int(body.get("pitch_frames") or 5)
-    yaw_range = float(body.get("yaw_range") or 60.0)
-    pitch_range = float(body.get("pitch_range") or 30.0)
+    _yr = body.get("yaw_range")
+    yaw_range = 60.0 if _yr is None else float(_yr)      # 0 是合法值（单帧正视），不能用 or
+    _pr = body.get("pitch_range")
+    pitch_range = 30.0 if _pr is None else float(_pr)
     _subdiv = body.get("subdiv")
     subdiv = 2 if _subdiv is None else max(0, min(3, int(_subdiv)))  # 注意 0 是合法值，不能用 or
     skin = body.get("skin") or {}
+    _lt = body.get("light") or {}
+    light_on = bool(_lt.get("enabled", True))          # 默认开启重打光 + 自阴影
+    light_amt = max(0.0, min(0.85, float(_lt.get("amount") or 0.4)))
+    light_dir = _lt.get("dir")
     params = body.get("alpha") or body.get("params")   # alpha=177 维（新标准），params=257（兼容旧调用）
     if not data:
         return jsonify({"ok": False, "error": "缺少 image"}), 400
@@ -110,6 +174,12 @@ def _api_turntable():
                     alpha = model.net_recon(im224)[0].detach().cpu().numpy()
                     STATE["alpha_base"] = np.array(alpha, copy=True)   # 作为后续 73 维请求的底
             verts = alpha_to_verts(alpha, model).astype(np.float32)
+            with torch.no_grad():
+                _d_l = model.split_alpha(
+                    torch.from_numpy(np.asarray(alpha, np.float32)).view(1, 257).to(STATE["device"]))
+                _sh = model.compute_shape(_d_l["id"], _d_l["exp"])
+                _rt = model.compute_rotation(_d_l["angle"])
+                normals = (model.compute_norm(_sh) @ _rt)[0].detach().cpu().numpy()
             tri = STATE["tri"].astype(np.int64)
             ori_t = torch.from_numpy(np.asarray(ori, dtype=np.float32)).to(
                 STATE["device"]
@@ -121,8 +191,12 @@ def _api_turntable():
                 v2d = model.to_image(vt.clone())[0].cpu().numpy()
             if subdiv >= 1:
                 cv, ct = verts, tri.astype(np.int32)
+                cn = np.asarray(normals, np.float32)
                 for _ in range(int(subdiv)):
-                    cv, ct, _ = subdivide_mesh(cv, ct)
+                    cv, ct, _at = subdivide_mesh(cv, ct, attrs=[cn])
+                    cn = np.asarray(_at[0], np.float32)
+                _ln = np.linalg.norm(cn, axis=1, keepdims=True)
+                normals = (cn / np.clip(_ln, 1e-6, None)).astype(np.float32)
                 cv_t = torch.from_numpy(np.array(cv, dtype=np.float32, copy=True)).unsqueeze(0)
                 with torch.no_grad():
                     c2d = model.to_image(cv_t.to(STATE["device"]).clone())[0].cpu().numpy()
@@ -156,6 +230,14 @@ def _api_turntable():
             colors = colors.astype(np.float32)
             cz = float(verts[:, 2].mean())
 
+            light_ctx = None
+            if light_on and light_amt > 0:
+                try:
+                    light_ctx = _build_light(colors, normals, STATE["device"],
+                                             amount=light_amt, dir_cam=light_dir)
+                except Exception as exc:      # 光照失败不影响出图
+                    print("[tt] 光照不可用:", exc, flush=True)
+
         yaws = np.linspace(-yaw_range, yaw_range, yaw_n)
         pitches = np.linspace(-pitch_range, pitch_range, pitch_n)
         pairs = [(float(yw), float(p)) for p in pitches for yw in yaws]
@@ -185,7 +267,7 @@ def _api_turntable():
                 # 中心帧先出，前端立刻有画面
                 yw, p = pairs[center]
                 yield json.dumps(
-                    {"i": center, "img": _encode(_raster(verts, tri, colors, res, yw, p, cz))},
+                    {"i": center, "img": _encode(_raster(verts, tri, colors, res, yw, p, cz, light_ctx))},
                     ensure_ascii=False,
                 ) + "\n"
                 # 光栅留在当前线程（nvdiffrast 的 ctx 是线程局部的），编码并行；
@@ -194,7 +276,7 @@ def _api_turntable():
                     pending = {}
                     for i in rest:
                         yw, p = pairs[i]
-                        pending[ex.submit(_encode, _raster(verts, tri, colors, res, yw, p, cz))] = i
+                        pending[ex.submit(_encode, _raster(verts, tri, colors, res, yw, p, cz, light_ctx))] = i
                         for f in [x for x in pending if x.done()]:
                             yield json.dumps(
                                 {"i": pending.pop(f), "img": f.result()}, ensure_ascii=False
@@ -206,7 +288,7 @@ def _api_turntable():
 
             return Response(stream_with_context(gen()), mimetype="application/x-ndjson")
 
-        rasters = [_raster(verts, tri, colors, res, yw, p, cz) for (yw, p) in pairs]
+        rasters = [_raster(verts, tri, colors, res, yw, p, cz, light_ctx) for (yw, p) in pairs]
         with ThreadPoolExecutor(max_workers=workers) as ex:
             meta["images"] = list(ex.map(_encode, rasters))
         return jsonify(meta)

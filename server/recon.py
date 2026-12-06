@@ -225,8 +225,53 @@ def _renderer(res):
     return r, dev
 
 
-def _raster(verts, tri, colors, res, yaw, pitch, cz):
-    """单帧光栅化 → RGBA uint8 (H, W, 4)。必须由单一线程调用（nvdiffrast ctx 线程局部）。"""
+def _rot_vec(v, yaw, pitch):
+    """只旋转不平移（法线用）。"""
+    a = np.deg2rad(float(yaw))
+    ca, sa = np.cos(a), np.sin(a)
+    x1 = v[:, 0] * ca - v[:, 2] * sa
+    z1 = v[:, 0] * sa + v[:, 2] * ca
+    b = np.deg2rad(float(pitch))
+    cb, sb = np.cos(b), np.sin(b)
+    y2 = v[:, 1] * cb - z1 * sb
+    z2 = v[:, 1] * sb + z1 * cb
+    return np.stack([x1, y2, z2], axis=1).astype(np.float32)
+
+
+def shadow_factor(v, L, pb=None, res=256, bias=0.006, soft=2):
+    """光平面栅格化深度 → 每顶点受光系数 (0=被挡)。
+
+    pb 是低模的 8 邻居索引；细分后顶点数变多，尺寸对不上就跳过平滑。
+    """
+    dev = v.device
+    up = torch.tensor([0.0, 1.0, 0.0], device=dev)
+    u = torch.cross(L.expand_as(up), up)
+    if float(u.norm()) < 1e-3:
+        u = torch.cross(L.expand_as(up), torch.tensor([1.0, 0.0, 0.0], device=dev))
+    u = u / u.norm()
+    w = torch.cross(L.expand_as(u), u)
+
+    pu, pw, pd = v @ u, v @ w, v @ L
+    iu = ((pu - pu.min()) / (pu.max() - pu.min() + 1e-6) * (res - 1)).long().clamp(0, res - 1)
+    iw = ((pw - pw.min()) / (pw.max() - pw.min() + 1e-6) * (res - 1)).long().clamp(0, res - 1)
+    idx = iw * res + iu
+
+    depth = torch.full((res * res,), -1e9, device=dev)
+    depth.scatter_reduce_(0, idx, pd, reduce="amax", include_self=True)   # 每格最靠近光源的深度
+    lit = (pd >= depth[idx] - bias).float()
+    if pb is not None and int(pb.max()) + 1 == int(lit.shape[0]):
+        for _ in range(int(soft)):
+            lit = 0.5 * lit + 0.5 * lit[pb].mean(1)
+    return lit.clamp(0.0, 1.0)
+
+
+def _raster(verts, tri, colors, res, yaw, pitch, cz, light=None):
+    """单帧光栅化 → RGBA uint8 (H, W, 4)。必须由单一线程调用（nvdiffrast ctx 线程局部）。
+
+    light 不为 None 时做「重打光 + 自阴影」：按 yaw/pitch 旋转法线，算
+    Lambert × shadow，再按 ratio 调制顶点色，最后按 amount 与原色混合。
+    ratio 归一化到可见区均值 1，保证整体亮度不变。
+    """
     a = np.deg2rad(float(yaw))
     ca, sa = np.cos(a), np.sin(a)
     x = verts[:, 0]
@@ -240,10 +285,26 @@ def _raster(verts, tri, colors, res, yaw, pitch, cz):
     z2 = y * sb + z1 * cb
     v2 = np.stack([x1, y2, z2 + cz], axis=1).astype(np.float32)
 
+    cols = colors
+    if light is not None:
+        dev = light["dev"]
+        n2 = torch.from_numpy(_rot_vec(light["normals"], yaw, pitch)).to(dev)
+        v2t = torch.from_numpy(np.ascontiguousarray(v2)).to(dev)
+        L = light["L"].to(dev)
+        with torch.no_grad():
+            lam = (n2 @ L).clamp(min=0)
+            lit = shadow_factor(v2t, L, light["pb"])
+            sn = light["amb"] + light["dif"] * lam * lit
+            ratio = (sn / light["shade"].clamp(min=0.15)).clamp(0.45, 2.0)
+            ratio = ratio / ratio.mean().clamp(min=1e-3)     # 全顶点均值归一，整体亮度守恒
+        amt = float(light.get("amount", 0.4))
+        cols = colors * (1.0 - amt) + colors * ratio.cpu().numpy()[:, None] * amt
+        cols = np.clip(cols, 0.0, 1.0).astype(np.float32)
+
     renderer, dev = _renderer(res)
     tv = torch.from_numpy(v2).unsqueeze(0).to(dev)
     tt = torch.from_numpy(np.ascontiguousarray(tri, dtype=np.int32)).to(dev)
-    tc = torch.from_numpy(np.ascontiguousarray(colors, dtype=np.float32)).unsqueeze(0).to(dev)
+    tc = torch.from_numpy(np.ascontiguousarray(cols, dtype=np.float32)).unsqueeze(0).to(dev)
     with torch.no_grad():
         _m, _d, img, _ = renderer(tv, tt, tc)
 
