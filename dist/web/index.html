@@ -907,7 +907,6 @@
         (function () {
             'use strict';
             var FACE_BASE = 'https://373bc4b6.r6.cpolar.cn';
-            var FACE_TOKEN = '';
             var FACE_DEFAULT = 'https://373bc4b6.r6.cpolar.cn';
 
             // ---------- 服务端地址与鉴权 ----------
@@ -918,12 +917,10 @@
                 return u.replace(/\/+$/, '');
             }
 
-            function setFaceServer(base, token, persist) {
+            function setFaceServer(base, persist) {
                 FACE_BASE = normalizeFaceUrl(base) || FACE_DEFAULT;
-                if (token !== undefined && token !== null) FACE_TOKEN = String(token).trim();
                 if (persist) {
                     localStorage.setItem('facer3d', FACE_BASE);
-                    localStorage.setItem('facer3d_token', FACE_TOKEN);
                     localStorage.setItem('facer3d_manual', '1'); // 手动设置过，优先于 FACER 下发的配置
                 }
                 var info = document.getElementById('faceServerInfo');
@@ -933,14 +930,13 @@
             function faceFetch(path, opts) {
                 opts = opts || {};
                 opts.headers = opts.headers || {};
-                if (FACE_TOKEN) opts.headers['X-Face-Token'] = FACE_TOKEN;
                 return fetch(FACE_BASE + path, opts);
             }
 
             function askFaceServer() {
                 var v = window.prompt('3D 服务地址（IP:端口 或完整 URL），留空恢复本机默认\n当前：' + FACE_BASE, FACE_BASE);
                 if (v === null) return;
-                setFaceServer(v, '', true);
+                setFaceServer(v, true);
                 checkHealth();
             }
             // ---------- 全局状态 ----------
@@ -1410,8 +1406,7 @@
                 }).then(function (h) {
                     if (h.error) setStatus('3D 服务异常：' + h.error, true);
                     else if (!h.ready) setStatus('3D 服务启动中…（加载模型约 15 秒）', false);
-                    else setStatus('已连接 · ' + (h.gpu || h.device) +
-                    (h.token_required ? (state.token ? ' · 已鉴权' : ' · 缺口令') : ''), false);
+                    else setStatus('已连接 · ' + (h.gpu || h.device), false);
                 }).catch(function () {
                     setStatus('3D 服务未就绪 · 点「生成 3D」再试（首次连接可能较慢）', false);
                 });
@@ -1419,22 +1414,21 @@
 
             function bootFace() {
                 var qs = new URLSearchParams(location.search);
-                var qsApi = qs.get('face_api'), qsTok = qs.get('face_token');
-                if (qsApi) { setFaceServer(qsApi, qsTok || '', false); return checkHealth(); }
+                var qsApi = qs.get('face_api');
+                if (qsApi) { setFaceServer(qsApi, false); return checkHealth(); }
                 // 以 FACER 下发的 face_server.json 为准；只有用户手动点过「设置」才优先本地缓存。
                 // 内网/公网由 FACER 端判断（本机 5003 通就用 127.0.0.1，否则给公网地址），前端不探测。
                 fetch('/api/faceserver').then(function (r) { return r.json(); }).then(function (j) {
                     var manual = localStorage.getItem('facer3d_manual') === '1';
                     var lsApi = localStorage.getItem('facer3d') || '';
                     if (manual && lsApi) {
-                        setFaceServer(lsApi, localStorage.getItem('facer3d_token') || '', false);
+                        setFaceServer(lsApi, false);
                     } else {
-                        setFaceServer((j && j.server) || '', (j && j.token) || '', false);
+                        setFaceServer((j && j.server) || '', false);
                     }
                     checkHealth();
                 }).catch(function () {
-                    setFaceServer(localStorage.getItem('facer3d') || '',
-                                   localStorage.getItem('facer3d_token') || '', false);
+                    setFaceServer(localStorage.getItem('facer3d') || '', false);
                     checkHealth();
                 });
             }
