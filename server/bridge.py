@@ -196,6 +196,10 @@ def _api_turntable():
                 _sh = model.compute_shape(_d_l["id"], _d_l["exp"])
                 _rt = model.compute_rotation(_d_l["angle"])
                 normals = (model.compute_norm(_sh) @ _rt)[0].detach().cpu().numpy()
+                # to_camera 做的是 z_cam = 10 - z_world（翻转 z），法线必须同步翻转，
+                # 否则"正面"判成背面、光照方向整体错位（表现为光从侧后方来）
+                normals = np.ascontiguousarray(normals)
+                normals[:, 2] *= -1.0
             tri = STATE["tri"].astype(np.int64)
             ori_t = torch.from_numpy(np.asarray(ori, dtype=np.float32)).to(
                 STATE["device"]
