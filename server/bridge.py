@@ -119,17 +119,17 @@ def _build_light(colors, normals, verts, dev, amount=0.4, dir_cam=None, follow=T
         v0 = torch.from_numpy(np.asarray(verts, np.float32)).to(dev)
         lits = shadow_factor(v0, L, _point_buf(len(verts), dev))
         lam0 = (n @ L).clamp(min=0)
-        sn0 = 0.42 + 0.72 * lam0 * lits
-        r = (sn0 / shade.clamp(min=0.15)).clamp(0.45, 2.0)
+        sn0 = 0.26 + 0.88 * lam0 * lits          # 低环境光 + 高漫反射：阴影对几何更敏感
+        r = (sn0 / shade.clamp(min=0.15)).clamp(0.30, 2.2)
         r = (r / r.mean().clamp(min=1e-3)).cpu().numpy().astype(np.float32)[:, None]
         return {"ratio": r, "amount": float(amount), "dev": dev}
 
     # 光固定在相机侧：正面 yaw=0 的均值作为基准，转台时整体亮度随角度变化
     _lam0 = (n @ L).clamp(min=0)
-    _r0 = ((0.42 + 0.72 * _lam0) / shade.clamp(min=0.15)).clamp(0.45, 2.0)
+    _r0 = ((0.26 + 0.88 * _lam0) / shade.clamp(min=0.15)).clamp(0.30, 2.2)
     return {
         "normals": np.asarray(normals, np.float32),
-        "L": L, "amb": 0.42, "dif": 0.72,
+        "L": L, "amb": 0.26, "dif": 0.88,
         "shade": shade, "pb": _point_buf(len(normals), dev),
         "amount": float(amount), "dev": dev,
         "m0": _r0.mean().clamp(min=1e-3),
@@ -154,7 +154,7 @@ def _api_turntable():
     skin = body.get("skin") or {}
     _lt = body.get("light") or {}
     light_on = bool(_lt.get("enabled", True))          # 默认开启重打光 + 自阴影
-    light_amt = max(0.0, min(0.85, float(_lt.get("amount") or 0.4)))
+    light_amt = max(0.0, min(0.9, float(_lt.get("amount") or 0.6)))
     light_dir = _lt.get("dir")
     params = body.get("alpha") or body.get("params")   # alpha=177 维（新标准），params=257（兼容旧调用）
     if not data:

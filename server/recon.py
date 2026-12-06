@@ -238,9 +238,10 @@ def _rot_vec(v, yaw, pitch):
     return np.stack([x1, y2, z2], axis=1).astype(np.float32)
 
 
-def shadow_factor(v, L, pb=None, res=256, bias=0.006, soft=2):
+def shadow_factor(v, L, pb=None, res=512, bias=0.002, soft=2, gamma=1.35):
     """光平面栅格化深度 → 每顶点受光系数 (0=被挡)。
 
+    res/bias 决定对几何细节的敏感度；gamma>1 压暗过渡区，让鼻影、眼窝更硬。
     pb 是低模的 8 邻居索引；细分后顶点数变多，尺寸对不上就跳过平滑。
     """
     dev = v.device
@@ -262,7 +263,7 @@ def shadow_factor(v, L, pb=None, res=256, bias=0.006, soft=2):
     if pb is not None and int(pb.max()) + 1 == int(lit.shape[0]):
         for _ in range(int(soft)):
             lit = 0.5 * lit + 0.5 * lit[pb].mean(1)
-    return lit.clamp(0.0, 1.0)
+    return lit.clamp(0.0, 1.0) ** float(gamma)
 
 
 def _raster(verts, tri, colors, res, yaw, pitch, cz, light=None):
