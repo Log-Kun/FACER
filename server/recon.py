@@ -296,7 +296,7 @@ def _raster(verts, tri, colors, res, yaw, pitch, cz, light=None):
             lit = shadow_factor(v2t, L, light["pb"])
             sn = light["amb"] + light["dif"] * lam * lit
             ratio = (sn / light["shade"].clamp(min=0.15)).clamp(0.45, 2.0)
-            ratio = ratio / ratio.mean().clamp(min=1e-3)     # 全顶点均值归一，整体亮度守恒
+            ratio = ratio / light["m0"].clamp(min=1e-3)   # 用正面固定基准，转台时整体明暗随角度变化
         amt = float(light.get("amount", 0.4))
         cols = colors * (1.0 - amt) + colors * ratio.cpu().numpy()[:, None] * amt
         cols = np.clip(cols, 0.0, 1.0).astype(np.float32)

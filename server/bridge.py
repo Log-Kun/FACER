@@ -112,11 +112,15 @@ def _build_light(colors, normals, dev, amount=0.4, dir_cam=None):
         dir_cam = [0.55, 0.30, -0.78]      # 右上前，与典型原光（左上）错开约 45°
     L = torch.tensor(list(dir_cam), device=dev, dtype=torch.float32)
     L = L / L.norm().clamp(min=1e-6)
+    # 正面（yaw=0）时的 ratio 均值作为固定基准：转台时不再重算，整体亮度才随角度变化
+    _lam0 = (n @ L).clamp(min=0)
+    _r0 = ((0.42 + 0.72 * _lam0) / shade.clamp(min=0.15)).clamp(0.45, 2.0)
     return {
         "normals": np.asarray(normals, np.float32),
         "L": L, "amb": 0.42, "dif": 0.72,
         "shade": shade, "pb": _point_buf(len(normals), dev),
         "amount": float(amount), "dev": dev,
+        "m0": _r0.mean().clamp(min=1e-3),
     }
 
 
